@@ -130,11 +130,44 @@ export async function fetchJson(url, options = {}) {
     try {
       return JSON.parse(text);
     } catch {
+      logNonJson(host, res, text, i);
       lastError = new Error(`上游 ${host} 暫時無法提供資料（回應不是 JSON），請稍後再試`);
     }
   }
 
   throw lastError;
+}
+
+/** 記錄上游回應時，內容最多擷取幾個字元。 */
+const SNIPPET_CHARS = 300;
+
+/**
+ * 把「回應不是 JSON」寫進伺服器紀錄。
+ *
+ * 沒有這段的話，上游壞掉時手上只有「回應不是 JSON」這句話，完全不知道上游到底
+ * 回了什麼——是封鎖頁、維護公告、驗證挑戰，還是空白頁。證交所 MIS 擋機房 IP 時
+ * 回的就是一個狀態碼 200 的 HTML 頁，而開發環境連不到 MIS，無法自己重現。
+ * 這段紀錄是唯一能看到真相的地方。
+ *
+ * **只記主機名，絕不記完整網址。** FinMind 的 token 是用查詢字串帶的
+ * （`?dataset=…&token=…`），把網址寫進紀錄等於把金鑰留一份在 Vercel 的日誌裡。
+ *
+ * @param {string} host
+ * @param {Response} res
+ * @param {string} text 原始回應內容
+ * @param {number} pass 第幾趟（0 為第一趟）
+ */
+function logNonJson(host, res, text, pass) {
+  // 壓掉換行與連續空白，HTML 才不會把一行紀錄撐成幾十行。
+  const snippet = text.slice(0, SNIPPET_CHARS).replace(/\s+/g, ' ').trim();
+  console.error(
+    `[upstream] ${host} 回應不是 JSON` +
+      ` status=${res.status}` +
+      ` type=${res.headers.get('content-type') ?? '(無)'}` +
+      ` bytes=${text.length}` +
+      ` pass=${pass}` +
+      ` snippet=${JSON.stringify(snippet)}`
+  );
 }
 
 /**

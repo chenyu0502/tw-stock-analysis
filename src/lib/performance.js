@@ -478,6 +478,13 @@ export function buildEquityCurve({
  * 這個函式把上式逐檔算出來，只回報真的有落差的那幾檔。所需資料畫面上全都有，
  * 不發任何請求。
  *
+ * **算不出差額的那幾檔要分開講，不能混進「昨收基準不一致」。**
+ * 恆等式的兩邊都得有值才成立：少了報價就沒有卡片損益，少了曲線價格就沒有月曆貢獻。
+ * 這種情形下差額是「不知道」，不是零。原本的寫法把它們也推進同一個清單、差額記成
+ * 零，於是報價端點一掛掉（例如 MIS 連續失敗），畫面就會出現
+ * 「相差 NT$ 0」再附一張列出每一檔的表，而且用「昨收基準不一致」去解釋一個
+ * 其實是「根本沒有報價」的狀況——說明完全指錯方向。
+ *
  * @param {object} params
  * @param {object[]} params.curve buildEquityCurve 的結果
  * @param {object[]} params.holdings
@@ -485,7 +492,9 @@ export function buildEquityCurve({
  * @param {object[]} params.transactions 原始交易紀錄（未正規化）
  * @param {Record<string, object>} params.historyByCode
  * @param {string} params.todayDate
- * @returns {{items: object[], total: number}|null} 曲線最後一天不是今天時回傳 null
+ * @returns {{items: object[], total: number, unresolved: object[]}|null}
+ *   曲線最後一天不是今天時回傳 null。`items` 只含真的算得出差額的那幾檔，
+ *   `total` 是它們的合計；`unresolved` 是缺了報價或曲線價格、算不出差額的那幾檔。
  */
 export function reconcileToday({
   curve,
@@ -508,6 +517,7 @@ export function reconcileToday({
   }
 
   const items = [];
+  const unresolved = [];
   let total = 0;
 
   for (const h of holdings) {
@@ -527,17 +537,27 @@ export function reconcileToday({
         ? null
         : h.shares * (curveToday - curvePrev) + sharesBeforeToday * dividend;
 
-    const diff = cardPnl === null || curvePnl === null ? null : cardPnl - curvePnl;
-    // 一元以內視為浮點誤差，不列出。
-    if (diff !== null && Math.abs(diff) < 1) continue;
+    // 算不出差額的分到另一個清單，不能當成零混進合計。
+    // 先看報價：沒有報價是最常見的情形，而且原因與曲線無關，要分開說。
+    if (cardPnl === null || curvePnl === null) {
+      unresolved.push({
+        code: h.code,
+        shares: h.shares,
+        reason: cardPnl === null ? 'noQuote' : 'noCurvePrice',
+      });
+      continue;
+    }
 
-    total += diff ?? 0;
+    const diff = cardPnl - curvePnl;
+    // 一元以內視為浮點誤差，不列出。
+    if (Math.abs(diff) < 1) continue;
+
+    total += diff;
     items.push({
       code: h.code,
       shares: h.shares,
-      quotePrevClose:
-        change === null || !Number.isFinite(price) ? null : round2(price - change),
-      curvePrevClose: curvePrev === null ? null : round2(curvePrev),
+      quotePrevClose: Number.isFinite(price) ? round2(price - change) : null,
+      curvePrevClose: round2(curvePrev),
       dividend: dividend ? round2(dividend) : 0,
       cardPnl,
       curvePnl,
@@ -546,8 +566,9 @@ export function reconcileToday({
   }
 
   return {
-    items: items.sort((a, b) => Math.abs(b.diff ?? 0) - Math.abs(a.diff ?? 0)),
+    items: items.sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)),
     total,
+    unresolved,
   };
 }
 

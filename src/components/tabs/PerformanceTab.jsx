@@ -558,6 +558,41 @@ export default function PerformanceTab() {
             </p>
           </div>
         )}
+
+        {/* 算不出差額的那幾檔要分開講。
+            混進上面那張表會變成「相差 NT$ 0」再附一張列出每一檔的清單，
+            而且用「昨收基準不一致」去解釋一個其實是「根本沒有報價」的狀況。 */}
+        {reconcile && reconcile.unresolved.length > 0 && (
+          <div className="mt-3 rounded-lg border border-amber-900/60 bg-amber-950/30 p-2.5">
+            <p className="text-[12px] leading-relaxed text-amber-400">
+              有 {reconcile.unresolved.length} 檔無法與月曆對帳，
+              <span className="text-amber-300">它們的今日損益也沒有計入上方合計</span>。
+            </p>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+              {reconcile.unresolved
+                .filter((r) => r.reason === 'noQuote')
+                .map((r) => r.code)
+                .join('、')}
+              {reconcile.unresolved.some((r) => r.reason === 'noQuote') && (
+                <span className="text-slate-500">
+                  　取不到即時報價。報價來源是證交所 MIS，上游暫時無法提供資料時整批都會缺；
+                  稍後按右上角重新整理報價通常就會回來。
+                </span>
+              )}
+            </p>
+            {reconcile.unresolved.some((r) => r.reason === 'noCurvePrice') && (
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                {reconcile.unresolved
+                  .filter((r) => r.reason === 'noCurvePrice')
+                  .map((r) => r.code)
+                  .join('、')}
+                <span className="text-slate-500">
+                  　缺少歷史股價，曲線算不出今天的貢獻。
+                </span>
+              </p>
+            )}
+          </div>
+        )}
       </Panel>
 
       {/* 每日損益月曆 */}

@@ -47,6 +47,13 @@ export function toVercelHandler(handler, { verify = verifyMember } = {}) {
       }
       res.status(result.status).json(result.body);
     } catch (err) {
+      // 失敗要留下紀錄。原本這裡只把訊息回給前端就結束，伺服器端什麼都沒有，
+      // 於是「使用者說壞了」與「查得出壞在哪」之間沒有任何東西可看。
+      //
+      // 只記路徑，不記查詢字串也不記標頭：標頭裡有使用者自己的 Gemini 金鑰。
+      console.error(
+        `[api] ${String(req.url ?? '').split('?')[0]} 失敗：${err?.message ?? '(無訊息)'}`
+      );
       // 這一條也要標成不可快取。上游拋錯是最常見的失敗路徑，
       // 少了這行就沒有任何 Cache-Control，等於把失敗交給邊緣節點自行決定要留多久。
       res.setHeader('Cache-Control', 'no-store');
