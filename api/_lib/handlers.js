@@ -195,6 +195,8 @@ export async function quoteHandler(query) {
   if (codes.length > 50) return { status: 400, body: { error: '單次查詢上限 50 檔' } };
 
   const cacheKey = `quote:${codes.slice().sort().join(',')}`;
+  // 這一次是不是吃到伺服器端快取。只能在呼叫 withCache 之前問，之後就分不出來了。
+  const cached = cacheGet(cacheKey) !== undefined;
   const body = await withCache(cacheKey, TTL.QUOTE, async () => {
     const channels = codes.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|');
     const url = `${TWSE_MIS}?json=1&delay=0&ex_ch=${encodeURIComponent(channels)}&_=${Date.now()}`;
@@ -291,6 +293,17 @@ export async function quoteHandler(query) {
       fetchedAt: new Date().toISOString(),
     };
   });
+
+  // 成功也要留一行。
+  //
+  // 原本只有失敗才寫紀錄，於是「沒有紀錄」同時可能是成功、沒有請求、或吃到快取，
+  // 三種情形分不出來。實際踩到過：畫面顯示備援來源、時間是剛剛，伺服器端卻一行
+  // 紀錄都沒有，完全無從判斷那次請求到底發生了什麼。報價是全站最常被問
+  // 「為什麼數字不對」的端點，值得這一行。
+  console.log(
+    `[api] quote codes=${codes.length} source=${body.source ?? '(無)'}` +
+      ` missing=${body.missing?.length ?? 0} cached=${cached}`
+  );
 
   return { status: 200, body };
 }

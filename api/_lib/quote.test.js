@@ -470,3 +470,46 @@ describe('MIS 的工作階段 cookie', () => {
     expect(body.source).toBe('yahoo');
   });
 });
+
+describe('每次報價都留一行紀錄', () => {
+  it('成功時記下來源、檔數與是否吃到快取', async () => {
+    const code = nextCode();
+    stubUpstreams([misRow(code)]);
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await quoteHandler({ codes: code });
+    expect(spy.mock.calls[0][0]).toContain('[api] quote codes=1 source=mis missing=0 cached=false');
+
+    // 同樣的代號在 TTL 內再查一次，應該標示吃到快取。
+    await quoteHandler({ codes: code });
+    expect(spy.mock.calls[1][0]).toContain('cached=true');
+  });
+
+  it('走備援時來源標為 yahoo，才分得出「沒有紀錄」是成功還是沒請求', async () => {
+    const code = nextCode();
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('index.jsp')) return new Response('<html></html>', { status: 200 });
+      if (u.includes('mis.twse'))
+        return new Response('   \n   \n   ', {
+          status: 200,
+          headers: { 'content-type': 'application/json;charset=UTF-8' },
+        });
+      return J({
+        chart: {
+          result: [
+            {
+              meta: { regularMarketPrice: 95, chartPreviousClose: 100 },
+              indicators: { quote: [{ close: [95] }] },
+            },
+          ],
+        },
+      });
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await quoteHandler({ codes: code });
+    expect(spy.mock.calls[0][0]).toContain('source=yahoo');
+  });
+});
