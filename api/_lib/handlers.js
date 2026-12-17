@@ -199,18 +199,31 @@ export async function quoteHandler(query) {
     const channels = codes.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|');
     const url = `${TWSE_MIS}?json=1&delay=0&ex_ch=${encodeURIComponent(channels)}&_=${Date.now()}`;
 
-    const json = await fetchJson(url, {
-      headers: { Referer: 'https://mis.twse.com.tw/stock/index.jsp' },
-    });
+    let json;
+    try {
+      json = await fetchJson(url, {
+        headers: { Referer: 'https://mis.twse.com.tw/stock/index.jsp' },
+      });
+    } catch {
+      // MIS 整個取不到時改用 Yahoo，不要整批失敗。
+      //
+      // 這是全站最重要的一份資料：少了報價，現價、今日損益、總市值、漲跌停、
+      // 對帳全部一起沒有，畫面幾乎等於空的。把單一上游當成唯一來源，等於讓
+      // 證交所決定這個網站今天能不能用——2026-12-17 實測 MIS 連續回
+      // 「HTTP 200、content-type 是 JSON、內容卻是 21 個空白字元」，
+      // 整個早上都是這樣。
+      return yahooFallback(codes);
+    }
 
-    // 上游沒有回傳 msgArray 就是取用失敗，要往上拋。
+    // 上游沒有回傳 msgArray 就是取用失敗。
     //
     // 分辨「上游掛了」與「代號不存在」的方法是看 msgArray 在不在：
     // 代號查無資料時 MIS 仍會回一個空陣列，欄位本身是存在的。
     // 少了這一關，證交所抽風時端點會回一個沒有任何報價的成功回應，
     // 前端把它當正常結果，畫面只是靜靜地空著或停在舊價，看不出發生什麼事。
-    if (!Array.isArray(json?.msgArray)) {
-      throw new Error('證交所即時報價暫時取不到，請稍後再試');
+    if (!Array.isArray(json.msgArray)) {
+      console.error('[upstream] mis.twse.com.tw 回應缺少 msgArray，改用 Yahoo');
+      return yahooFallback(codes);
     }
 
     const quotes = {};
@@ -276,6 +289,7 @@ export async function quoteHandler(query) {
     return {
       quotes,
       missing: codes.filter((c) => !quotes[c]),
+      source: 'mis',
       fetchedAt: new Date().toISOString(),
     };
   });
@@ -304,6 +318,69 @@ const PRICE_FILL_LIMIT = 20;
  * 只有 MIS 自己沒看到收盤的那幾檔才會走到這裡，而且結果快取三十分鐘。
  */
 const CLOSE_FILL_LIMIT = 20;
+
+/**
+ * MIS 掛掉時，一次最多為幾檔向 Yahoo 取報價。
+ *
+ * 比補價的上限寬：這條路是「MIS 完全沒有回應」，不補就整頁空白，而不是
+ * 少數幾檔顯示「—」。與端點本身的代號上限一致，不會再多。
+ */
+const QUOTE_FALLBACK_LIMIT = 50;
+
+/**
+ * MIS 整批取不到時，改用 Yahoo 組出報價。
+ *
+ * **降級，不是等價替換。** Yahoo 沒有漲停價與跌停價，那兩個欄位留空，
+ * 畫面上的漲跌停方塊因此不會亮——這是誠實的，總比自己用昨收乘 10% 推算好，
+ * 股票股利、減資與新股上市都會讓那個算法出錯（見 README 漲跌停一節）。
+ * 名稱改由代號對照表補；對照表沒快取時就留空，不為了一個名字去拉全市場清單。
+ *
+ * 回傳的 `source` 會傳到前端，畫面要能說出「現在用的是備援來源」。
+ *
+ * @param {string[]} codes
+ * @returns {Promise<{quotes: object, missing: string[], source: string, fetchedAt: string}>}
+ */
+async function yahooFallback(codes) {
+  const universe = cacheGet('universe');
+  const quotes = {};
+
+  await Promise.all(
+    codes.slice(0, QUOTE_FALLBACK_LIMIT).map(async (code) => {
+      const info = universe?.[code] ?? null;
+      const q = await yahooQuote(code, info?.market ?? null, `yahooquote:${code}`, TTL.QUOTE);
+      if (!q) return;
+
+      const change = q.prevClose === null ? null : round2(q.price - q.prevClose);
+      quotes[code] = {
+        code,
+        name: info?.name ?? '',
+        fullName: '',
+        market: q.market,
+        price: q.price,
+        prevClose: q.prevClose,
+        open: q.open,
+        high: q.high,
+        low: q.low,
+        volume: q.volume,
+        // Yahoo 沒有這兩個，刻意留 null 而不是推算。
+        limitUp: null,
+        limitDown: null,
+        change,
+        changePercent: change !== null && q.prevClose ? (change / q.prevClose) * 100 : null,
+        tradeDate: null,
+        tradeTime: null,
+        priceSource: 'yahoo',
+      };
+    })
+  );
+
+  return {
+    quotes,
+    missing: codes.filter((c) => !quotes[c]),
+    source: 'yahoo',
+    fetchedAt: new Date().toISOString(),
+  };
+}
 
 /**
  * MIS 沒給價格時，改用 Yahoo 的分時資料補上。
@@ -355,6 +432,24 @@ async function fillMissingPrices(quotes) {
  * @returns {Promise<number|null>} 取不到回 null，絕不回昨收或零
  */
 async function yahooPrice(code, market, cacheKey, ttl) {
+  return (await yahooQuote(code, market, cacheKey, ttl))?.price ?? null;
+}
+
+/**
+ * 向 Yahoo 取某一檔當日的報價。
+ *
+ * 回傳的是 MIS 報價的子集：Yahoo 沒有漲停價與跌停價，那兩個欄位一律留空。
+ * **不自己用昨收乘上 10% 推算**——股票股利、減資與新股上市都會讓那個算法出錯，
+ * 這是既有的決定（見 README 的漲跌停一節），不因為換了來源就放寬。
+ *
+ * @param {string} code
+ * @param {string} market 'OTC' 或 'TSE'，只用來決定先試哪個後綴
+ * @param {string} cacheKey
+ * @param {number} ttl
+ * @returns {Promise<{price:number, prevClose:number|null, open:number|null,
+ *   high:number|null, low:number|null, volume:number|null, market:string}|null>}
+ */
+async function yahooQuote(code, market, cacheKey, ttl) {
   try {
     // 用 withPartialCache 而不是 withCache：取不到時回傳的 null 也會被快取，
     // 收盤那條路的 TTL 是三十分鐘，Yahoo 一次抽風就會把「查無價格」鎖住半小時。
@@ -381,8 +476,25 @@ async function yahooPrice(code, market, cacheKey, ttl) {
               break;
             }
           }
-          const price = round2(result.meta?.regularMarketPrice) ?? round2(last);
-          if (price !== null && price > 0) return { value: price, complete: true };
+          const meta = result.meta ?? {};
+          const price = round2(meta.regularMarketPrice) ?? round2(last);
+          if (price !== null && price > 0) {
+            return {
+              value: {
+                price,
+                prevClose: round2(meta.chartPreviousClose) ?? round2(meta.previousClose),
+                open: round2(meta.regularMarketOpen),
+                high: round2(meta.regularMarketDayHigh),
+                low: round2(meta.regularMarketDayLow),
+                // Yahoo 的成交量單位是股，與日 K 相同，一律換算為張。
+                volume: Number.isFinite(meta.regularMarketVolume)
+                  ? Math.round(meta.regularMarketVolume / SHARES_PER_LOT)
+                  : null,
+                market: suffix === '.TWO' ? 'OTC' : 'TSE',
+              },
+              complete: true,
+            };
+          }
         } catch {
           // 這個後綴不通，換下一個。
         }

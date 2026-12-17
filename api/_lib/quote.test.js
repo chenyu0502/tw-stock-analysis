@@ -220,10 +220,27 @@ describe('收盤校正', () => {
 });
 
 describe('上游回應異常', () => {
-  it('MIS 沒有 msgArray 視為取用失敗，往上拋而不是回空報價', async () => {
+  it('MIS 沒有 msgArray 視為取用失敗，改走備援而不是回一份空報價', async () => {
+    // 回一份「成功但沒有任何報價」是最糟的結果：前端當成正常，畫面靜靜空著。
     const code = nextCode();
-    globalThis.fetch = vi.fn(async () => J({ rtmessage: 'OK' }));
-    await expect(quoteHandler({ codes: code })).rejects.toThrow(/即時報價/);
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('mis.twse')) return J({ rtmessage: 'OK' });
+      return J({
+        chart: {
+          result: [
+            {
+              meta: { regularMarketPrice: 95, chartPreviousClose: 100 },
+              indicators: { quote: [{ close: [95] }] },
+            },
+          ],
+        },
+      });
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const body = (await quoteHandler({ codes: code })).body;
+    expect(body.source).toBe('yahoo');
+    expect(body.quotes[code].price).toBe(95);
   });
 
   it('MIS 沒回某幾檔時列在 missing，不是靜靜消失', async () => {
@@ -232,5 +249,96 @@ describe('上游回應異常', () => {
     const body = (await quoteHandler({ codes: `${a},${b}` })).body;
     expect(Object.keys(body.quotes)).toEqual([a]);
     expect(body.missing).toEqual([b]);
+  });
+});
+
+describe('MIS 整批取不到時改用 Yahoo', () => {
+  /** MIS 實測回的就是這個：HTTP 200、content-type 是 JSON、內容卻是空白字元。 */
+  const misEmpty = () =>
+    new Response('   \n\n   \n   \n   ', {
+      status: 200,
+      headers: { 'content-type': 'application/json;charset=UTF-8' },
+    });
+
+  function stubMisDown(prices) {
+    const calls = { mis: 0, yahoo: 0 };
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('mis.twse')) {
+        calls.mis += 1;
+        return misEmpty();
+      }
+      if (u.includes('query1.finance.yahoo')) {
+        calls.yahoo += 1;
+        const code = u.match(/chart\/(\d+[A-Z]?)\./)?.[1];
+        const p = prices[code];
+        if (p === undefined) throw new Error('404');
+        return J({
+          chart: {
+            result: [
+              {
+                meta: {
+                  regularMarketPrice: p.price,
+                  chartPreviousClose: p.prevClose,
+                  regularMarketOpen: p.open ?? p.price,
+                  regularMarketDayHigh: p.price,
+                  regularMarketDayLow: p.price,
+                  regularMarketVolume: 1_000_000,
+                },
+                indicators: { quote: [{ close: [p.price] }] },
+              },
+            ],
+          },
+        });
+      }
+      throw new Error(`未預期的上游：${u}`);
+    });
+    return calls;
+  }
+
+  it('不再整批失敗，改用 Yahoo 回出報價並標明來源', async () => {
+    const code = nextCode();
+    const calls = stubMisDown({ [code]: { price: 95, prevClose: 100 } });
+    const body = (await quoteHandler({ codes: code })).body;
+
+    expect(body.source).toBe('yahoo');
+    const q = body.quotes[code];
+    expect(q.price).toBe(95);
+    expect(q.prevClose).toBe(100);
+    expect(q.change).toBe(-5);
+    expect(q.changePercent).toBeCloseTo(-5, 6);
+    expect(q.priceSource).toBe('yahoo');
+    expect(calls.yahoo).toBeGreaterThan(0);
+  });
+
+  it('絕不自己用昨收推算漲停價與跌停價，一律留空', async () => {
+    const code = nextCode();
+    stubMisDown({ [code]: { price: 95, prevClose: 100 } });
+    const q = (await quoteHandler({ codes: code })).body.quotes[code];
+    // 推算會在股票股利、減資與新股上市時算錯，是既有的決定。
+    expect(q.limitUp).toBeNull();
+    expect(q.limitDown).toBeNull();
+  });
+
+  it('成交量換算為張', async () => {
+    const code = nextCode();
+    stubMisDown({ [code]: { price: 95, prevClose: 100 } });
+    expect((await quoteHandler({ codes: code })).body.quotes[code].volume).toBe(1000);
+  });
+
+  it('Yahoo 也沒有的代號列入 missing，不會靜靜消失', async () => {
+    const [a, b] = [nextCode(), nextCode()];
+    stubMisDown({ [a]: { price: 95, prevClose: 100 } });
+    const body = (await quoteHandler({ codes: `${a},${b}` })).body;
+    expect(Object.keys(body.quotes)).toEqual([a]);
+    expect(body.missing).toEqual([b]);
+  });
+
+  it('MIS 正常時完全不走備援，來源標為 mis', async () => {
+    const code = nextCode();
+    const calls = stubUpstreams([misRow(code)]);
+    const body = (await quoteHandler({ codes: code })).body;
+    expect(body.source).toBe('mis');
+    expect(calls.yahoo).toBe(0);
   });
 });

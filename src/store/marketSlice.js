@@ -162,6 +162,8 @@ const initialState = {
   },
   error: null,
   lastQuoteAt: null,
+  /** 最後一次報價的來源：'mis' 為證交所即時報價，'yahoo' 為 MIS 掛掉時的備援。 */
+  quoteSource: 'mis',
 };
 
 const marketSlice = createSlice({
@@ -181,6 +183,10 @@ const marketSlice = createSlice({
         state.loading.quotes = false;
         Object.assign(state.quotes, action.payload.quotes);
         state.lastQuoteAt = Date.now();
+        // 證交所 MIS 掛掉時伺服器會改用 Yahoo。那是降級（沒有漲停價與跌停價），
+        // 畫面必須說得出來，否則又是一個安靜的替換：數字看起來都正常，
+        // 只有漲跌停方塊莫名不亮，沒有人查得出為什麼。
+        state.quoteSource = action.payload.source ?? 'mis';
       })
       .addCase(loadQuotes.rejected, (state, action) => {
         state.loading.quotes = false;
