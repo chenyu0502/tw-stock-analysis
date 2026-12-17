@@ -41,8 +41,8 @@
  * 未定義的屬性，加了會讓整個部署失敗（訊息為 should NOT have additional property）。
  */
 
-import { fetchJson, toNumber } from './http.js';
-import { withCache, withPartialCache, cacheGet, TTL } from './cache.js';
+import { fetchJson, fetchWithRetry, toNumber } from './http.js';
+import { withCache, withPartialCache, cacheGet, cacheSet, TTL } from './cache.js';
 import { analyzeHandler } from './analyze.js';
 import { fundamentalsHandler } from './fundamentals.js';
 import { marketIndexHandler } from './marketIndex.js';
@@ -201,9 +201,7 @@ export async function quoteHandler(query) {
 
     let json;
     try {
-      json = await fetchJson(url, {
-        headers: { Referer: 'https://mis.twse.com.tw/stock/index.jsp' },
-      });
+      json = await fetchMisQuote(url);
     } catch {
       // MIS 整個取不到時改用 Yahoo，不要整批失敗。
       //
@@ -318,6 +316,100 @@ const PRICE_FILL_LIMIT = 20;
  * 只有 MIS 自己沒看到收盤的那幾檔才會走到這裡，而且結果快取三十分鐘。
  */
 const CLOSE_FILL_LIMIT = 20;
+
+/** MIS 的首頁，既是 Referer 也是工作階段 cookie 的來源。 */
+const MIS_INDEX = 'https://mis.twse.com.tw/stock/index.jsp';
+
+/** 工作階段 cookie 的快取鍵。 */
+const MIS_COOKIE_KEY = 'mis:cookie';
+
+/** 整個 MIS 嘗試（含換新 cookie 重試）最多花多少時間，之後改走 Yahoo。 */
+const MIS_BUDGET_MS = 20_000;
+
+/**
+ * 取得證交所 MIS 的工作階段 cookie。
+ *
+ * `getStockInfo.jsp` 原本就是給 MIS 自家網頁呼叫的，瀏覽器會先載入首頁、
+ * 拿到 JSESSIONID 再帶著它查報價。本站過去只帶 Referer、不帶 cookie，
+ * 幾個月來都正常，直到 2026-12-17 開始出現
+ * 「HTTP 200、content-type 宣告 JSON、內容卻是 21 個空白字元」。
+ *
+ * **這是嘗試，不是已證實的原因。** 空回應沒有任何訊息可以指認成因，
+ * 而開發環境連不到 MIS（機房 IP 被擋）無法自己重現。先補上最接近
+ * 「照官方網頁的方式呼叫」的那一步，再看正式站的紀錄會不會變。
+ * 不成立的話成本也只是每十分鐘多載入一次首頁。
+ *
+ * @param {boolean} [force] 略過快取，強制換一個新的
+ * @returns {Promise<string|null>} `name=value; name=value` 形式，取不到回 null
+ */
+async function misCookie(force = false) {
+  if (!force) {
+    const hit = cacheGet(MIS_COOKIE_KEY);
+    if (hit !== undefined) return hit;
+  }
+
+  let cookie = null;
+  try {
+    const res = await fetchWithRetry(MIS_INDEX, { retries: 0, timeoutMs: 5000 });
+    // getSetCookie 才拿得到多個 Set-Cookie；舊環境退回單一標頭。
+    const raw =
+      typeof res.headers.getSetCookie === 'function'
+        ? res.headers.getSetCookie()
+        : [res.headers.get('set-cookie')].filter(Boolean);
+    // 只要 name=value，Path/HttpOnly/Expires 這些屬性不該送回去。
+    const pairs = raw.map((c) => String(c).split(';')[0].trim()).filter(Boolean);
+    cookie = pairs.length > 0 ? pairs.join('; ') : null;
+  } catch {
+    // 首頁載不到就不帶 cookie，維持原本的行為，不讓報價整批失敗。
+  }
+
+  // 取不到時只快取一分鐘，下一次請求就會重試。
+  cacheSet(MIS_COOKIE_KEY, cookie, cookie ? TTL.MIS_COOKIE : TTL.PARTIAL);
+  return cookie;
+}
+
+/**
+ * 向 MIS 取報價，失敗時換一個新的工作階段 cookie 再試一次。
+ *
+ * 為什麼要「換新再試」而不是單純重試：cookie 過期與 cookie 被拒長得一模一樣，
+ * 都是那個沒有訊息的空回應。沿用同一個 cookie 重試幾次都只會得到同一個結果。
+ *
+ * 整段有時間預算，用完就讓呼叫端改走 Yahoo——把預算全部耗在一個壞掉的上游，
+ * 只會讓使用者等更久之後還是看不到價格。
+ *
+ * @param {string} url
+ * @returns {Promise<object>}
+ */
+async function fetchMisQuote(url) {
+  const deadline = Date.now() + MIS_BUDGET_MS;
+  let lastError;
+
+  for (const force of [false, true]) {
+    if (Date.now() >= deadline) break;
+    const cookie = await misCookie(force);
+    try {
+      return await fetchJson(url, {
+        retries: 0,
+        deadline,
+        headers: {
+          Referer: MIS_INDEX,
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+      });
+    } catch (err) {
+      lastError = err;
+      // 沒有 cookie 可換就不必再試一輪，直接讓呼叫端走備援。
+      if (!cookie) break;
+      if (!force) {
+        // 這行是用來驗證這個假設的：之後若只看到這行、看不到後續的失敗，
+        // 就代表換新 cookie 真的有救到；兩邊都還在失敗則代表猜錯了。
+        console.error('[upstream] mis.twse.com.tw 帶既有 cookie 失敗，換新的再試一次');
+      }
+    }
+  }
+
+  throw lastError ?? new Error('證交所即時報價暫時取不到，請稍後再試');
+}
 
 /**
  * MIS 掛掉時，一次最多為幾檔向 Yahoo 取報價。
