@@ -41,8 +41,8 @@
  * 未定義的屬性，加了會讓整個部署失敗（訊息為 should NOT have additional property）。
  */
 
-import { fetchJson, fetchWithRetry, toNumber } from './http.js';
-import { withCache, withPartialCache, cacheGet, cacheSet, TTL } from './cache.js';
+import { fetchJson, toNumber } from './http.js';
+import { withCache, withPartialCache, cacheGet, TTL } from './cache.js';
 import { analyzeHandler } from './analyze.js';
 import { fundamentalsHandler } from './fundamentals.js';
 import { marketIndexHandler } from './marketIndex.js';
@@ -198,36 +198,10 @@ export async function quoteHandler(query) {
   // 這一次是不是吃到伺服器端快取。只能在呼叫 withCache 之前問，之後就分不出來了。
   const cached = cacheGet(cacheKey) !== undefined;
   const body = await withCache(cacheKey, TTL.QUOTE, async () => {
-    const channels = codes.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|');
-    const url = `${TWSE_MIS}?json=1&delay=0&ex_ch=${encodeURIComponent(channels)}&_=${Date.now()}`;
-
-    let json;
-    try {
-      json = await fetchMisQuote(url);
-    } catch {
-      // MIS 整個取不到時改用 Yahoo，不要整批失敗。
-      //
-      // 這是全站最重要的一份資料：少了報價，現價、今日損益、總市值、漲跌停、
-      // 對帳全部一起沒有，畫面幾乎等於空的。把單一上游當成唯一來源，等於讓
-      // 證交所決定這個網站今天能不能用——2026-12-17 實測 MIS 連續回
-      // 「HTTP 200、content-type 是 JSON、內容卻是 21 個空白字元」，
-      // 整個早上都是這樣。
-      return yahooFallback(codes);
-    }
-
-    // 上游沒有回傳 msgArray 就是取用失敗。
-    //
-    // 分辨「上游掛了」與「代號不存在」的方法是看 msgArray 在不在：
-    // 代號查無資料時 MIS 仍會回一個空陣列，欄位本身是存在的。
-    // 少了這一關，證交所抽風時端點會回一個沒有任何報價的成功回應，
-    // 前端把它當正常結果，畫面只是靜靜地空著或停在舊價，看不出發生什麼事。
-    if (!Array.isArray(json.msgArray)) {
-      console.error('[upstream] mis.twse.com.tw 回應缺少 msgArray，改用 Yahoo');
-      return yahooFallback(codes);
-    }
+    const rows = await fetchMisRows(codes);
 
     const quotes = {};
-    for (const row of json?.msgArray ?? []) {
+    for (const row of rows) {
       const code = row.c;
       if (!code) continue;
 
@@ -282,6 +256,19 @@ export async function quoteHandler(query) {
       };
     }
 
+    // MIS 沒回到的那幾檔改用 Yahoo。
+    //
+    // **逐檔補，不是整批換。** 分批之後失敗是局部的：三批裡壞一批，只有那十檔
+    // 需要備援，其餘二十檔的 MIS 資料（含漲停價與跌停價）照樣留著。原本的
+    // 「整批改用 Yahoo」會把已經拿到的好資料一起丟掉。
+    const absent = codes.filter((c) => !quotes[c]);
+    let source = 'mis';
+    if (absent.length > 0) {
+      const fallback = await yahooFallback(absent);
+      Object.assign(quotes, fallback.quotes);
+      source = Object.keys(fallback.quotes).length === codes.length ? 'yahoo' : 'mixed';
+    }
+
     // 先補救 MIS 沒給價格的那幾檔，再做收盤校正——官方收盤價的優先權最高。
     await fillMissingPrices(quotes);
     await applyOfficialClose(quotes);
@@ -289,7 +276,7 @@ export async function quoteHandler(query) {
     return {
       quotes,
       missing: codes.filter((c) => !quotes[c]),
-      source: 'mis',
+      source,
       fetchedAt: new Date().toISOString(),
     };
   });
@@ -330,104 +317,62 @@ const PRICE_FILL_LIMIT = 20;
  */
 const CLOSE_FILL_LIMIT = 20;
 
-/** MIS 的首頁，既是 Referer 也是工作階段 cookie 的來源。 */
+/** MIS 的首頁，用作 Referer。 */
 const MIS_INDEX = 'https://mis.twse.com.tw/stock/index.jsp';
 
-/** 工作階段 cookie 的快取鍵。 */
-const MIS_COOKIE_KEY = 'mis:cookie';
-
-/** 整個 MIS 嘗試（含換新 cookie 重試）最多花多少時間，之後改走 Yahoo。 */
-const MIS_BUDGET_MS = 20_000;
+/**
+ * 一次向 MIS 查詢幾檔。
+ *
+ * **這個數字就是修正的本體。** 2026-12-18 的正式站紀錄顯示 MIS 的失敗型態是
+ * `網路錯誤 "This operation was aborted"`，也就是 8 秒逾時被中止，不是被擋、
+ * 也不是流量限制。同一分鐘內 5 檔的請求成功、27 到 30 檔的請求逾時，
+ * 反覆如此——延遲是隨著查詢的檔數增加的。
+ *
+ * 每檔會展開成上市與上櫃兩個通道，所以 10 檔是 20 個通道，約為原本 30 檔
+ * （60 個通道）的三分之一。分批之後各批並行送出，總時間不會因此變長。
+ */
+const MIS_CHUNK = 10;
 
 /**
- * 取得證交所 MIS 的工作階段 cookie。
+ * 向 MIS 取回原始報價列，分批並行。
  *
- * `getStockInfo.jsp` 原本就是給 MIS 自家網頁呼叫的，瀏覽器會先載入首頁、
- * 拿到 JSESSIONID 再帶著它查報價。本站過去只帶 Referer、不帶 cookie，
- * 幾個月來都正常，直到 2026-12-17 開始出現
- * 「HTTP 200、content-type 宣告 JSON、內容卻是 21 個空白字元」。
+ * **失敗是局部的。** 某一批逾時只影響那一批的代號，其餘批次的結果照樣採用；
+ * 呼叫端再針對沒回到的代號改用 Yahoo。原本是「一個請求、全有或全無」，
+ * 一次逾時就讓三十檔全部退到備援，連 MIS 已經給的漲停價與跌停價都一起丟掉。
  *
- * **這是嘗試，不是已證實的原因。** 空回應沒有任何訊息可以指認成因，
- * 而開發環境連不到 MIS（機房 IP 被擋）無法自己重現。先補上最接近
- * 「照官方網頁的方式呼叫」的那一步，再看正式站的紀錄會不會變。
- * 不成立的話成本也只是每十分鐘多載入一次首頁。
+ * 不另外重試：失敗的型態是逾時，立刻重送同一批多半還是逾時，
+ * 而使用者已經等了八秒，再等八秒不如直接走備援。
  *
- * @param {boolean} [force] 略過快取，強制換一個新的
- * @returns {Promise<string|null>} `name=value; name=value` 形式，取不到回 null
+ * @param {string[]} codes
+ * @returns {Promise<object[]>} 取得的報價列，全部失敗時為空陣列
  */
-async function misCookie(force = false) {
-  if (!force) {
-    const hit = cacheGet(MIS_COOKIE_KEY);
-    if (hit !== undefined) return hit;
+async function fetchMisRows(codes) {
+  const chunks = [];
+  for (let i = 0; i < codes.length; i += MIS_CHUNK) {
+    chunks.push(codes.slice(i, i + MIS_CHUNK));
   }
 
-  let cookie = null;
-  try {
-    const res = await fetchWithRetry(MIS_INDEX, { retries: 0, timeoutMs: 5000 });
-    // getSetCookie 才拿得到多個 Set-Cookie；舊環境退回單一標頭。
-    const raw =
-      typeof res.headers.getSetCookie === 'function'
-        ? res.headers.getSetCookie()
-        : [res.headers.get('set-cookie')].filter(Boolean);
-    // 只要 name=value，Path/HttpOnly/Expires 這些屬性不該送回去。
-    const pairs = raw.map((c) => String(c).split(';')[0].trim()).filter(Boolean);
-    cookie = pairs.length > 0 ? pairs.join('; ') : null;
-  } catch (err) {
-    // 首頁載不到就不帶 cookie，維持原本的行為，不讓報價整批失敗。
-    console.error(`[upstream] mis.twse.com.tw 首頁取不到 cookie：${err?.message ?? '(無訊息)'}`);
-  }
-
-  if (!cookie) {
-    // 首頁載得到卻沒給 Set-Cookie 也要知道——那代表 cookie 這條路本來就走不通。
-    console.error('[upstream] mis.twse.com.tw 首頁沒有回 Set-Cookie');
-  }
-
-  // 取不到時只快取一分鐘，下一次請求就會重試。
-  cacheSet(MIS_COOKIE_KEY, cookie, cookie ? TTL.MIS_COOKIE : TTL.PARTIAL);
-  return cookie;
-}
-
-/**
- * 向 MIS 取報價，失敗時換一個新的工作階段 cookie 再試一次。
- *
- * 為什麼要「換新再試」而不是單純重試：cookie 過期與 cookie 被拒長得一模一樣，
- * 都是那個沒有訊息的空回應。沿用同一個 cookie 重試幾次都只會得到同一個結果。
- *
- * 整段有時間預算，用完就讓呼叫端改走 Yahoo——把預算全部耗在一個壞掉的上游，
- * 只會讓使用者等更久之後還是看不到價格。
- *
- * @param {string} url
- * @returns {Promise<object>}
- */
-async function fetchMisQuote(url) {
-  const deadline = Date.now() + MIS_BUDGET_MS;
-  let lastError;
-
-  for (const force of [false, true]) {
-    if (Date.now() >= deadline) break;
-    const cookie = await misCookie(force);
-    try {
-      return await fetchJson(url, {
-        retries: 0,
-        deadline,
-        headers: {
-          Referer: MIS_INDEX,
-          ...(cookie ? { Cookie: cookie } : {}),
-        },
-      });
-    } catch (err) {
-      lastError = err;
-      // 沒有 cookie 可換就不必再試一輪，直接讓呼叫端走備援。
-      if (!cookie) break;
-      if (!force) {
-        // 這行是用來驗證這個假設的：之後若只看到這行、看不到後續的失敗，
-        // 就代表換新 cookie 真的有救到；兩邊都還在失敗則代表猜錯了。
-        console.error('[upstream] mis.twse.com.tw 帶既有 cookie 失敗，換新的再試一次');
+  const results = await Promise.all(
+    chunks.map(async (chunk) => {
+      const channels = chunk.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|');
+      const url = `${TWSE_MIS}?json=1&delay=0&ex_ch=${encodeURIComponent(channels)}&_=${Date.now()}`;
+      try {
+        const json = await fetchJson(url, { headers: { Referer: MIS_INDEX } });
+        // 查無資料時 MIS 仍會回一個空的 msgArray，欄位本身是存在的；
+        // 整個欄位不見才是取用失敗。
+        if (!Array.isArray(json?.msgArray)) {
+          console.error('[upstream] mis.twse.com.tw 回應缺少 msgArray');
+          return [];
+        }
+        return json.msgArray;
+      } catch {
+        // 已經在 fetchJson 裡記過了，這裡只要讓這一批回空。
+        return [];
       }
-    }
-  }
+    })
+  );
 
-  throw lastError ?? new Error('證交所即時報價暫時取不到，請稍後再試');
+  return results.flat();
 }
 
 /**

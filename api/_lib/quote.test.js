@@ -361,116 +361,6 @@ describe('MIS 整批取不到時改用 Yahoo', () => {
   });
 });
 
-describe('MIS 的工作階段 cookie', () => {
-  const COOKIE = 'JSESSIONID=ABC123XYZ';
-
-  /**
-   * @param {object} opts
-   *   indexCookie: 首頁回的 Set-Cookie（null 代表沒有）
-   *   acceptsCookie: 哪一個 cookie 值會讓報價成功（null 代表一律失敗）
-   */
-  function stubMis({ indexCookie = COOKIE, acceptsCookie = COOKIE, row }) {
-    const seen = { index: 0, quoteCookies: [] };
-    globalThis.fetch = vi.fn(async (url, init) => {
-      const u = String(url);
-      if (u.includes('index.jsp')) {
-        seen.index += 1;
-        const headers = new Headers({ 'content-type': 'text/html' });
-        if (indexCookie) headers.append('set-cookie', `${indexCookie}; Path=/stock; HttpOnly`);
-        return new Response('<html></html>', { status: 200, headers });
-      }
-      if (u.includes('getStockInfo')) {
-        const sent = init?.headers?.Cookie ?? null;
-        seen.quoteCookies.push(sent);
-        if (acceptsCookie !== null && sent === acceptsCookie) return J({ msgArray: [row] });
-        // 失敗的樣子就是實測到的：200、宣告 JSON、內容是空白字元。
-        return new Response('   \n\n   \n   \n   ', {
-          status: 200,
-          headers: { 'content-type': 'application/json;charset=UTF-8' },
-        });
-      }
-      if (u.includes('query1.finance.yahoo')) {
-        return J({
-          chart: {
-            result: [
-              {
-                meta: { regularMarketPrice: 95, chartPreviousClose: 100 },
-                indicators: { quote: [{ close: [95] }] },
-              },
-            ],
-          },
-        });
-      }
-      throw new Error(`未預期的上游：${u}`);
-    });
-    return seen;
-  }
-
-  it('查報價前先載入首頁取得 cookie，並把 name=value 帶上', async () => {
-    const code = nextCode();
-    const seen = stubMis({ row: misRow(code) });
-    const body = (await quoteHandler({ codes: code })).body;
-
-    expect(body.source).toBe('mis');
-    expect(seen.index).toBe(1);
-    // 只送 name=value，Path/HttpOnly 這些屬性不該送回去。
-    expect(seen.quoteCookies[0]).toBe(COOKIE);
-  });
-
-  it('既有 cookie 被拒 → 換一個新的再試一次就成功', async () => {
-    const code = nextCode();
-    const FRESH = 'JSESSIONID=FRESH999';
-    let issued = 0;
-    globalThis.fetch = vi.fn(async (url, init) => {
-      const u = String(url);
-      if (u.includes('index.jsp')) {
-        issued += 1;
-        const headers = new Headers({ 'content-type': 'text/html' });
-        headers.append('set-cookie', `${issued === 1 ? COOKIE : FRESH}; Path=/stock`);
-        return new Response('<html></html>', { status: 200, headers });
-      }
-      if (u.includes('getStockInfo')) {
-        return init?.headers?.Cookie === FRESH
-          ? J({ msgArray: [misRow(code)] })
-          : new Response('   \n   \n   ', {
-              status: 200,
-              headers: { 'content-type': 'application/json;charset=UTF-8' },
-            });
-      }
-      throw new Error(`未預期的上游：${u}`);
-    });
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const body = (await quoteHandler({ codes: code })).body;
-    expect(body.source).toBe('mis');
-    expect(body.quotes[code].price).toBe(99);
-    expect(issued).toBe(2);
-  });
-
-  it('換了新 cookie 仍然失敗 → 走 Yahoo 備援，不是整批 502', async () => {
-    const code = nextCode();
-    const seen = stubMis({ acceptsCookie: null, row: misRow(code) });
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const body = (await quoteHandler({ codes: code })).body;
-    expect(body.source).toBe('yahoo');
-    expect(body.quotes[code].price).toBe(95);
-    // 換過一次新的才放棄。
-    expect(seen.index).toBe(2);
-  });
-
-  it('首頁載不到 cookie → 不帶 cookie 照樣送出，維持原本行為', async () => {
-    const code = nextCode();
-    const seen = stubMis({ indexCookie: null, acceptsCookie: null, row: misRow(code) });
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const body = (await quoteHandler({ codes: code })).body;
-    expect(seen.quoteCookies[0]).toBeNull();
-    // 沒有 cookie 可換就不再試第二輪，直接走備援。
-    expect(body.source).toBe('yahoo');
-  });
-});
-
 describe('每次報價都留一行紀錄', () => {
   it('成功時記下來源、檔數與是否吃到快取', async () => {
     const code = nextCode();
@@ -511,5 +401,92 @@ describe('每次報價都留一行紀錄', () => {
 
     await quoteHandler({ codes: code });
     expect(spy.mock.calls[0][0]).toContain('source=yahoo');
+  });
+});
+
+describe('分批查詢與局部備援', () => {
+  /**
+   * @param {(chunk: string[]) => 'ok'|'timeout'} decide 每一批要成功還是逾時
+   */
+  function stubChunked(rowsByCode, decide) {
+    const batches = [];
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('index.jsp')) return new Response('<html></html>', { status: 200 });
+      if (u.includes('getStockInfo')) {
+        const chunk = [...u.matchAll(/tse_(\d+[A-Z]?)\.tw/g)].map((m) => m[1]);
+        batches.push(chunk);
+        if (decide(chunk) === 'timeout') throw new Error('This operation was aborted');
+        return J({ msgArray: chunk.map((c) => rowsByCode[c]).filter(Boolean) });
+      }
+      if (u.includes('query1.finance.yahoo')) {
+        return J({
+          chart: {
+            result: [
+              {
+                meta: { regularMarketPrice: 95, chartPreviousClose: 100 },
+                indicators: { quote: [{ close: [95] }] },
+              },
+            ],
+          },
+        });
+      }
+      throw new Error(`未預期的上游：${u}`);
+    });
+    return batches;
+  }
+
+  it('三十檔拆成三批，每批十檔（每檔兩個通道，是原本的三分之一）', async () => {
+    const codes = Array.from({ length: 30 }, () => nextCode());
+    const rows = Object.fromEntries(codes.map((c) => [c, misRow(c)]));
+    const batches = stubChunked(rows, () => 'ok');
+
+    const body = (await quoteHandler({ codes: codes.join(',') })).body;
+    expect(batches).toHaveLength(3);
+    expect(batches.every((b) => b.length === 10)).toBe(true);
+    expect(body.source).toBe('mis');
+    expect(Object.keys(body.quotes)).toHaveLength(30);
+  });
+
+  it('一批逾時 → 只有那十檔走備援，其餘二十檔保留 MIS 的資料', async () => {
+    const codes = Array.from({ length: 30 }, () => nextCode());
+    const rows = Object.fromEntries(codes.map((c) => [c, misRow(c)]));
+    const doomed = codes.slice(10, 20);
+    stubChunked(rows, (chunk) => (chunk[0] === doomed[0] ? 'timeout' : 'ok'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const body = (await quoteHandler({ codes: codes.join(',') })).body;
+    expect(body.source).toBe('mixed');
+
+    // 逾時那批走備援：沒有漲停價與跌停價。
+    for (const c of doomed) {
+      expect(body.quotes[c].priceSource).toBe('yahoo');
+      expect(body.quotes[c].limitUp).toBeNull();
+    }
+    // 其餘批次保留 MIS 的完整資料，包含漲停價。
+    for (const c of codes.slice(0, 10)) {
+      expect(body.quotes[c].priceSource).toBeUndefined();
+      expect(body.quotes[c].limitUp).toBe(110);
+    }
+  });
+
+  it('全部批次逾時 → 來源標為 yahoo', async () => {
+    const codes = Array.from({ length: 20 }, () => nextCode());
+    const rows = Object.fromEntries(codes.map((c) => [c, misRow(c)]));
+    stubChunked(rows, () => 'timeout');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const body = (await quoteHandler({ codes: codes.join(',') })).body;
+    expect(body.source).toBe('yahoo');
+    expect(Object.keys(body.quotes)).toHaveLength(20);
+  });
+
+  it('十檔以內只送一個請求，不做無謂的拆分', async () => {
+    const codes = Array.from({ length: 5 }, () => nextCode());
+    const rows = Object.fromEntries(codes.map((c) => [c, misRow(c)]));
+    const batches = stubChunked(rows, () => 'ok');
+
+    await quoteHandler({ codes: codes.join(',') });
+    expect(batches).toHaveLength(1);
   });
 });

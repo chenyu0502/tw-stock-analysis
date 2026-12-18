@@ -107,9 +107,12 @@ export default function Header() {
               : '追蹤標的 · 檢視健康度 · 風險預警'}
             {/* 備援來源要講出來。Yahoo 沒有漲停價與跌停價，漲跌停方塊不會亮，
                 少了這一行就只是「方塊莫名消失」，沒有人查得出原因。 */}
-            {lastQuoteAt && quoteSource === 'yahoo' && (
-              <span className="ml-1.5 text-amber-500" title="證交所即時報價暫時取不到，已改用備援來源；備援沒有漲停價與跌停價，漲跌停方塊不會顯示">
-                · 備援來源
+            {lastQuoteAt && quoteSource !== 'mis' && (
+              <span
+                className="ml-1.5 text-amber-500"
+                title="證交所即時報價有部分或全部取不到，缺的那幾檔已改用備援來源；備援沒有漲停價與跌停價，那幾檔的漲跌停方塊不會顯示"
+              >
+                {quoteSource === 'mixed' ? '· 部分備援' : '· 備援來源'}
               </span>
             )}
           </p>
