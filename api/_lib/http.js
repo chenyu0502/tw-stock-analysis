@@ -120,17 +120,43 @@ export async function fetchJson(url, options = {}) {
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
 
-    const res = await fetchWithRetry(url, passes[i]);
+    let res;
+    try {
+      res = await fetchWithRetry(url, passes[i]);
+    } catch (err) {
+      // 連線層的失敗（逾時、中斷、DNS）原本完全不留痕跡，行為不變只補紀錄。
+      logUpstream(host, i, `網路錯誤 ${JSON.stringify(err?.message ?? String(err))}`);
+      throw err;
+    }
+
     // 4xx 重試沒有意義，直接拋出，不進入第二趟。
     if (!res.ok) {
+      // 內容要一起記：被擋下來時真正的訊息通常在內容裡，而不是狀態碼上。
+      const body = await res.text().catch(() => '');
+      logUpstream(
+        host,
+        i,
+        `HTTP ${res.status}` +
+          ` type=${res.headers.get('content-type') ?? '(無)'}` +
+          ` bytes=${body.length}` +
+          ` snippet=${JSON.stringify(snippetOf(body))}`
+      );
       throw new Error(`上游 ${host} 回應 ${res.status}`);
     }
+
     const text = await res.text();
     if (!text) return null;
     try {
       return JSON.parse(text);
     } catch {
-      logNonJson(host, res, text, i);
+      logUpstream(
+        host,
+        i,
+        `回應不是 JSON status=${res.status}` +
+          ` type=${res.headers.get('content-type') ?? '(無)'}` +
+          ` bytes=${text.length}` +
+          ` snippet=${JSON.stringify(snippetOf(text))}`
+      );
       lastError = new Error(`上游 ${host} 暫時無法提供資料（回應不是 JSON），請稍後再試`);
     }
   }
@@ -142,32 +168,33 @@ export async function fetchJson(url, options = {}) {
 const SNIPPET_CHARS = 300;
 
 /**
- * 把「回應不是 JSON」寫進伺服器紀錄。
+ * 擷取回應內容的開頭，壓掉換行與連續空白。
  *
- * 沒有這段的話，上游壞掉時手上只有「回應不是 JSON」這句話，完全不知道上游到底
- * 回了什麼——是封鎖頁、維護公告、驗證挑戰，還是空白頁。證交所 MIS 擋機房 IP 時
- * 回的就是一個狀態碼 200 的 HTML 頁，而開發環境連不到 MIS，無法自己重現。
- * 這段紀錄是唯一能看到真相的地方。
+ * 不壓的話一頁 HTML 會把一行紀錄撐成幾十行。
+ * @param {string} text
+ * @returns {string}
+ */
+function snippetOf(text) {
+  return String(text).slice(0, SNIPPET_CHARS).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 把上游的失敗寫進伺服器紀錄。
+ *
+ * **三種失敗都要記，不能只記其中一種。** 原本只有 JSON 解析失敗會留下紀錄，
+ * HTTP 錯誤狀態與連線層錯誤完全靜默。實際因此卡住過兩次：畫面顯示已改用備援
+ * 來源（代表 MIS 失敗了），伺服器端卻一行紀錄都沒有，看起來像自相矛盾，
+ * 其實只是失敗的型態不在我記錄的那一種裡。缺一種就等於沒有。
  *
  * **只記主機名，絕不記完整網址。** FinMind 的 token 是用查詢字串帶的
  * （`?dataset=…&token=…`），把網址寫進紀錄等於把金鑰留一份在 Vercel 的日誌裡。
  *
  * @param {string} host
- * @param {Response} res
- * @param {string} text 原始回應內容
  * @param {number} pass 第幾趟（0 為第一趟）
+ * @param {string} detail 已經組好的描述，不得包含網址
  */
-function logNonJson(host, res, text, pass) {
-  // 壓掉換行與連續空白，HTML 才不會把一行紀錄撐成幾十行。
-  const snippet = text.slice(0, SNIPPET_CHARS).replace(/\s+/g, ' ').trim();
-  console.error(
-    `[upstream] ${host} 回應不是 JSON` +
-      ` status=${res.status}` +
-      ` type=${res.headers.get('content-type') ?? '(無)'}` +
-      ` bytes=${text.length}` +
-      ` pass=${pass}` +
-      ` snippet=${JSON.stringify(snippet)}`
-  );
+function logUpstream(host, pass, detail) {
+  console.error(`[upstream] ${host} pass=${pass} ${detail}`);
 }
 
 /**

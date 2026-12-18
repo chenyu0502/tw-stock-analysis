@@ -108,3 +108,47 @@ describe('正常情形', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('其他兩種失敗也要留紀錄', () => {
+  it('HTTP 錯誤狀態要記下狀態碼與內容開頭', async () => {
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response('<html>Forbidden by WAF</html>', {
+          status: 403,
+          headers: { 'content-type': 'text/html' },
+        })
+    );
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(fetchJson(MIS, { retries: 0 })).rejects.toThrow(/回應 403/);
+
+    const line = spy.mock.calls[0][0];
+    expect(line).toContain('[upstream] mis.twse.com.tw');
+    expect(line).toContain('HTTP 403');
+    // 真正的訊息通常在內容裡，不在狀態碼上。
+    expect(line).toContain('Forbidden by WAF');
+  });
+
+  it('連線層錯誤（逾時、中斷）也要記，原本完全靜默', async () => {
+    globalThis.fetch = vi.fn(async () => {
+      throw new Error('fetch failed: ECONNRESET');
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(fetchJson(MIS, { retries: 0 })).rejects.toThrow();
+
+    const line = spy.mock.calls[0][0];
+    expect(line).toContain('[upstream] mis.twse.com.tw');
+    expect(line).toContain('網路錯誤');
+    expect(line).toContain('ECONNRESET');
+  });
+
+  it('這兩種失敗同樣不得帶出網址裡的 token', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('nope', { status: 403 }));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(fetchJson(FINMIND, { retries: 0 })).rejects.toThrow();
+
+    const logged = spy.mock.calls.map((c) => c.join(' ')).join('\n');
+    expect(logged).toContain('api.finmindtrade.com');
+    expect(logged).not.toContain(TOKEN);
+    expect(logged).not.toContain('token=');
+  });
+});

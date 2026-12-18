@@ -372,8 +372,14 @@ async function misCookie(force = false) {
     // 只要 name=value，Path/HttpOnly/Expires 這些屬性不該送回去。
     const pairs = raw.map((c) => String(c).split(';')[0].trim()).filter(Boolean);
     cookie = pairs.length > 0 ? pairs.join('; ') : null;
-  } catch {
+  } catch (err) {
     // 首頁載不到就不帶 cookie，維持原本的行為，不讓報價整批失敗。
+    console.error(`[upstream] mis.twse.com.tw 首頁取不到 cookie：${err?.message ?? '(無訊息)'}`);
+  }
+
+  if (!cookie) {
+    // 首頁載得到卻沒給 Set-Cookie 也要知道——那代表 cookie 這條路本來就走不通。
+    console.error('[upstream] mis.twse.com.tw 首頁沒有回 Set-Cookie');
   }
 
   // 取不到時只快取一分鐘，下一次請求就會重試。
