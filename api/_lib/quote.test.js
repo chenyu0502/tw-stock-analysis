@@ -490,3 +490,66 @@ describe('分批查詢與局部備援', () => {
     expect(batches).toHaveLength(1);
   });
 });
+
+describe('分批是依序送出，不是並行', () => {
+  it('同一時刻最多只有一個 MIS 請求在飛', async () => {
+    const codes = Array.from({ length: 30 }, () => nextCode());
+    let inFlight = 0;
+    let peak = 0;
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (!u.includes('getStockInfo')) return J({ chart: { result: [] } });
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 20));
+      inFlight -= 1;
+      const chunk = [...u.matchAll(/tse_(\d+[A-Z]?)\.tw/g)].map((m) => m[1]);
+      return J({ msgArray: chunk.map((c) => misRow(c)) });
+    });
+
+    const body = (await quoteHandler({ codes: codes.join(',') })).body;
+    expect(body.source).toBe('mis');
+    // 並行的話這裡會是 3。
+    expect(peak).toBe(1);
+  });
+
+  it('某一批失敗不影響後續批次，仍會繼續送', async () => {
+    const codes = Array.from({ length: 30 }, () => nextCode());
+    const seen = [];
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('getStockInfo')) {
+        const chunk = [...u.matchAll(/tse_(\d+[A-Z]?)\.tw/g)].map((m) => m[1]);
+        seen.push(chunk[0]);
+        // 第一批一律回那個空白回應。
+        if (chunk[0] === codes[0]) {
+          return new Response('   \n   \n   ', {
+            status: 200,
+            headers: { 'content-type': 'application/json;charset=UTF-8' },
+          });
+        }
+        return J({ msgArray: chunk.map((c) => misRow(c)) });
+      }
+      return J({
+        chart: {
+          result: [
+            {
+              meta: { regularMarketPrice: 95, chartPreviousClose: 100 },
+              indicators: { quote: [{ close: [95] }] },
+            },
+          ],
+        },
+      });
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const body = (await quoteHandler({ codes: codes.join(',') })).body;
+    // 第一批走備援，後兩批仍是 MIS。
+    expect(body.source).toBe('mixed');
+    expect(body.quotes[codes[0]].priceSource).toBe('yahoo');
+    expect(body.quotes[codes[10]].priceSource).toBeUndefined();
+    expect(body.quotes[codes[20]].priceSource).toBeUndefined();
+    // 三批都有送出，不會因為第一批失敗就中止。
+    expect(new Set(seen).size).toBe(3);
+  });
+});

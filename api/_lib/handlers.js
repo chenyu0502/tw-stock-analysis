@@ -333,15 +333,31 @@ const MIS_INDEX = 'https://mis.twse.com.tw/stock/index.jsp';
  */
 const MIS_CHUNK = 10;
 
+/** 兩批之間的間隔。 */
+const MIS_GAP_MS = 150;
+
+/** 整段分批查詢的時間預算，用完就讓剩下的代號走 Yahoo。 */
+const MIS_TOTAL_BUDGET_MS = 15_000;
+
 /**
- * 向 MIS 取回原始報價列，分批並行。
+ * 向 MIS 取回原始報價列，分批**依序**送出。
  *
- * **失敗是局部的。** 某一批逾時只影響那一批的代號，其餘批次的結果照樣採用；
+ * **失敗是局部的。** 某一批失敗只影響那一批的代號，其餘批次的結果照樣採用；
  * 呼叫端再針對沒回到的代號改用 Yahoo。原本是「一個請求、全有或全無」，
- * 一次逾時就讓三十檔全部退到備援，連 MIS 已經給的漲停價與跌停價都一起丟掉。
+ * 一次失敗就讓三十檔全部退到備援，連 MIS 已經給的漲停價與跌停價都一起丟掉。
  *
- * 不另外重試：失敗的型態是逾時，立刻重送同一批多半還是逾時，
- * 而使用者已經等了八秒，再等八秒不如直接走備援。
+ * **為什麼依序而不是並行。** 分批之後逾時消失了，但換成另一種失敗：
+ * 2026-12-18 13:22 的紀錄顯示三批在 1.5 秒內全部回
+ * 「HTTP 200、宣告 JSON、內容是 21 個空白字元」，連重試的第二趟也一樣。
+ * 同一份紀錄裡只送單一請求的 5 檔查詢每次都成功。失敗同時發生在並行的三個
+ * 請求上，而不是隨機分布，比較像 MIS 對同一來源的瞬間負載做了取捨。
+ *
+ * 依序送出把瞬間併發壓到一，批次之間再隔 150 毫秒。健康時每批約 0.3 秒，
+ * 三批加間隔約一秒，代價可以接受。
+ *
+ * **這是有證據支撐的推論，不是已證實的原因。** 那個空回應沒有任何訊息可以
+ * 指認成因，而開發環境連不到 MIS 無法自己重現。若紀錄顯示沒有改善，
+ * 下一步就是把批次再縮小，而不是繼續加間隔。
  *
  * @param {string[]} codes
  * @returns {Promise<object[]>} 取得的報價列，全部失敗時為空陣列
@@ -352,27 +368,32 @@ async function fetchMisRows(codes) {
     chunks.push(codes.slice(i, i + MIS_CHUNK));
   }
 
-  const results = await Promise.all(
-    chunks.map(async (chunk) => {
-      const channels = chunk.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|');
-      const url = `${TWSE_MIS}?json=1&delay=0&ex_ch=${encodeURIComponent(channels)}&_=${Date.now()}`;
-      try {
-        const json = await fetchJson(url, { headers: { Referer: MIS_INDEX } });
-        // 查無資料時 MIS 仍會回一個空的 msgArray，欄位本身是存在的；
-        // 整個欄位不見才是取用失敗。
-        if (!Array.isArray(json?.msgArray)) {
-          console.error('[upstream] mis.twse.com.tw 回應缺少 msgArray');
-          return [];
-        }
-        return json.msgArray;
-      } catch {
-        // 已經在 fetchJson 裡記過了，這裡只要讓這一批回空。
-        return [];
-      }
-    })
-  );
+  const deadline = Date.now() + MIS_TOTAL_BUDGET_MS;
+  const rows = [];
 
-  return results.flat();
+  for (let i = 0; i < chunks.length; i += 1) {
+    // 預算用完就不再送。剩下的代號會被呼叫端當成「MIS 沒回到」而改用 Yahoo，
+    // 比讓使用者多等十秒還是看不到價格好。
+    if (Date.now() >= deadline) break;
+    if (i > 0) await new Promise((resolve) => setTimeout(resolve, MIS_GAP_MS));
+
+    const channels = chunks[i].flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|');
+    const url = `${TWSE_MIS}?json=1&delay=0&ex_ch=${encodeURIComponent(channels)}&_=${Date.now()}`;
+    try {
+      const json = await fetchJson(url, { headers: { Referer: MIS_INDEX }, deadline });
+      // 查無資料時 MIS 仍會回一個空的 msgArray，欄位本身是存在的；
+      // 整個欄位不見才是取用失敗。
+      if (!Array.isArray(json?.msgArray)) {
+        console.error('[upstream] mis.twse.com.tw 回應缺少 msgArray');
+        continue;
+      }
+      rows.push(...json.msgArray);
+    } catch {
+      // 已經在 fetchJson 裡記過了，這一批放掉，繼續試下一批。
+    }
+  }
+
+  return rows;
 }
 
 /**
