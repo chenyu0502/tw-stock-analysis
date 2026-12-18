@@ -626,7 +626,7 @@ async function applyOfficialClose(quotes) {
   await Promise.all(
     entries.map(async ([code, q]) => {
       try {
-        const map = await loadOfficialMonth(code, q.market === 'OTC' ? 'OTC' : 'TSE', month);
+        const { map } = await loadOfficialMonth(code, q.market === 'OTC' ? 'OTC' : 'TSE', month);
         const row = map.get(today);
         if (!row || !Number.isFinite(row.close) || row.close <= 0) {
           if (String(q.tradeTime ?? '') < '13:30') unseen.push([code, q]);
@@ -1029,6 +1029,9 @@ async function loadOfficialMonth(code, market, month) {
           };
 
     const map = new Map();
+    // 「取用失敗」與「這個月本來就沒有資料」必須分開。
+    // 用 map.size 去推會把新上市、當月尚未開盤這些正常情形誤判成失敗。
+    let ok = true;
     try {
       const json = await fetchJson(spec.url, OFFICIAL_FETCH);
       // TWSE 把資料放在頂層的 fields/data，TPEx 放在 tables 陣列裡，兩種都要能讀。
@@ -1051,11 +1054,13 @@ async function loadOfficialMonth(code, market, month) {
         break;
       }
     } catch {
-      // 取不到就沿用 Yahoo 的數字，不讓整個歷史查詢失敗。
+      // 取不到就沿用 Yahoo 的數字，不讓整個歷史查詢失敗。但要讓呼叫端知道，
+      // 否則一次逾時就會讓那一檔的收盤價整天停在未校正的數字，而且毫無跡象。
+      ok = false;
     }
 
     // 空結果不視為完整，讓當月尚未有資料的情形能很快重試。
-    return { value: map, complete: map.size > 0 };
+    return { value: { map, ok }, complete: map.size > 0 };
   });
 }
 
@@ -1180,10 +1185,13 @@ export async function historyHandler(query) {
         }
 
         const official = new Map();
-        for (const monthMap of await Promise.all(
+        // 有任何一個月取用失敗，這份資料就是未校正完成的。
+        let officialOk = true;
+        for (const part of await Promise.all(
           months.map((m) => loadOfficialMonth(code, suffix === '.TWO' ? 'OTC' : 'TSE', m))
         )) {
-          for (const [date, row] of monthMap) official.set(date, row);
+          if (!part.ok) officialOk = false;
+          for (const [date, row] of part.map) official.set(date, row);
         }
 
         let corrected = 0;
@@ -1334,9 +1342,16 @@ export async function historyHandler(query) {
             // 這份資料少了幾個過去的交易日。使用端據此知道逐日損益不可信。
             // 兩種缺漏形狀都算進來：有列但收盤為 null，以及整根沒回傳。
             missingPastDays: droppedPast + absentDays,
+            // 官方行情有沒有全部取到。取不到時收盤價仍是 Yahoo 的原始數字。
+            officialOk,
             fetchedAt: new Date().toISOString(),
           },
-          complete: droppedPast + absentDays === 0,
+          // **官方校正失敗也算不完整。** 這一行原本只看 K 棒有沒有缺，
+          // 於是校正失敗的資料會被當成好資料鎖住十分鐘——而上方的註解
+          // 早就寫著「官方行情取不到時這份資料是殘缺的，只能快取一分鐘等著重試」，
+          // 意圖寫對了、實作沒跟上。實際發生過：www.tpex.org.tw 逾時，
+          // 上櫃股的收盤價整天停在未校正的數字，畫面上毫無跡象。
+          complete: droppedPast + absentDays === 0 && officialOk,
         };
       } catch (err) {
         lastError = err;
