@@ -264,6 +264,11 @@ export async function quoteHandler(query) {
     const absent = codes.filter((c) => !quotes[c]);
     let source = 'mis';
     if (absent.length > 0) {
+      // 要記下是哪幾檔。「MIS 整批失敗」與「MIS 根本不回這一檔」在結果上都是
+      // 走備援，但成因完全不同：前者是暫時的、紀錄裡會有對應的失敗行；
+      // 後者是那個代號在 MIS 的通道上就查不到，會一直走備援。
+      // 只看 source=mixed 分不出是哪一種，得知道代號才查得下去。
+      console.error(`[upstream] mis.twse.com.tw 未回傳 ${absent.length} 檔：${absent.join(',')}`);
       const fallback = await yahooFallback(absent);
       Object.assign(quotes, fallback.quotes);
       source = Object.keys(fallback.quotes).length === codes.length ? 'yahoo' : 'mixed';

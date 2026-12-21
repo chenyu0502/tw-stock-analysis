@@ -612,3 +612,42 @@ describe('整段預算只決定要不要開始下一批', () => {
     }
   });
 });
+
+describe('MIS 沒回到的代號要記下來', () => {
+  it('記下代號本身，才分得出是整批失敗還是這一檔查不到', async () => {
+    const [a, b] = [nextCode(), nextCode()];
+    globalThis.fetch = vi.fn(async (url) => {
+      const u = String(url);
+      // MIS 正常回應，但就是不含 b 這一檔。
+      if (u.includes('getStockInfo')) return J({ msgArray: [misRow(a)] });
+      return J({
+        chart: {
+          result: [
+            {
+              meta: { regularMarketPrice: 95, chartPreviousClose: 100 },
+              indicators: { quote: [{ close: [95] }] },
+            },
+          ],
+        },
+      });
+    });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const body = (await quoteHandler({ codes: `${a},${b}` })).body;
+    expect(body.source).toBe('mixed');
+
+    const line = spy.mock.calls.map((c) => c[0]).find((l) => l.includes('未回傳'));
+    expect(line).toContain('1 檔');
+    expect(line).toContain(b);
+    // 沒有任何上游失敗紀錄，代表這不是暫時性的失敗。
+    expect(spy.mock.calls.some((c) => String(c[0]).includes('回應不是 JSON'))).toBe(false);
+  });
+
+  it('全部都回到時不寫這一行', async () => {
+    const code = nextCode();
+    stubUpstreams([misRow(code)]);
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await quoteHandler({ codes: code });
+    expect(spy.mock.calls.some((c) => String(c[0]).includes('未回傳'))).toBe(false);
+  });
+});
