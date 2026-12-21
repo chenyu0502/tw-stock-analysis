@@ -336,7 +336,13 @@ const MIS_CHUNK = 10;
 /** 兩批之間的間隔。 */
 const MIS_GAP_MS = 150;
 
-/** 整段分批查詢的時間預算，用完就讓剩下的代號走 Yahoo。 */
+/**
+ * 整段分批查詢的時間預算，用完就不再開始新的批次，剩下的代號走 Yahoo。
+ *
+ * 只管「還要不要開始下一批」，不限制已經開始那一批的逾時——否則前面一慢，
+ * 後面就只剩幾秒可用，被自己的預算砍掉而不是被上游拖垮。因此整段最長時間
+ * 是這個預算再加一次完整逾時，仍遠低於函式的 60 秒上限。
+ */
 const MIS_TOTAL_BUDGET_MS = 15_000;
 
 /**
@@ -359,6 +365,11 @@ const MIS_TOTAL_BUDGET_MS = 15_000;
  * 指認成因，而開發環境連不到 MIS 無法自己重現。若紀錄顯示沒有改善，
  * 下一步就是把批次再縮小，而不是繼續加間隔。
  *
+ * 2026-12-21 的結果：三批裡有兩批成功、一批失敗（source 由 yahoo 變成 mixed），
+ * 改善是真的。剩下那一批的失敗型態是 abort，而且只撐了 5.7 秒就被中止——
+ * 短於預設的 8 秒逾時，原因是舊版把整段預算當成每次請求的逾時傳下去，
+ * 詳見迴圈裡的註解。
+ *
  * @param {string[]} codes
  * @returns {Promise<object[]>} 取得的報價列，全部失敗時為空陣列
  */
@@ -380,7 +391,12 @@ async function fetchMisRows(codes) {
     const channels = chunks[i].flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join('|');
     const url = `${TWSE_MIS}?json=1&delay=0&ex_ch=${encodeURIComponent(channels)}&_=${Date.now()}`;
     try {
-      const json = await fetchJson(url, { headers: { Referer: MIS_INDEX }, deadline });
+      // **刻意不把 deadline 傳下去。** 傳了的話，fetchWithRetry 會把剩餘預算
+      // 當成這次請求的逾時（`Math.min(timeoutMs, remaining)`），於是前面的批次
+      // 一慢，最後一批就只剩幾秒可用，被自己的預算砍掉而不是被上游拖垮。
+      // 實測 2026-12-21 11:21 的最後一批在 5.7 秒就 abort，短於預設的 8 秒，
+      // 正是這個形狀。預算只用來決定「還要不要開始下一批」，見迴圈開頭。
+      const json = await fetchJson(url, { headers: { Referer: MIS_INDEX } });
       // 查無資料時 MIS 仍會回一個空的 msgArray，欄位本身是存在的；
       // 整個欄位不見才是取用失敗。
       if (!Array.isArray(json?.msgArray)) {

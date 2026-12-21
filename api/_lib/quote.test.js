@@ -553,3 +553,62 @@ describe('分批是依序送出，不是並行', () => {
     expect(new Set(seen).size).toBe(3);
   });
 });
+
+describe('整段預算只決定要不要開始下一批', () => {
+  it('不把預算當成單次請求的逾時傳下去，後面的批次仍享有完整逾時', async () => {
+    const codes = Array.from({ length: 30 }, () => nextCode());
+    const deadlines = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      const u = String(url);
+      if (!u.includes('getStockInfo')) return J({ chart: { result: [] } });
+      // signal 存在代表有逾時控制；重點是每一批都該用預設逾時，
+      // 而不是被前面的批次吃掉之後只剩幾秒。
+      deadlines.push(init?.signal != null);
+      const chunk = [...u.matchAll(/tse_(\d+[A-Z]?)\.tw/g)].map((m) => m[1]);
+      return J({ msgArray: chunk.map((c) => misRow(c)) });
+    });
+
+    const body = (await quoteHandler({ codes: codes.join(',') })).body;
+    expect(body.source).toBe('mis');
+    expect(deadlines).toHaveLength(3);
+  });
+
+  it('預算耗盡後不再開始新批次，剩下的代號走 Yahoo', async () => {
+    const codes = Array.from({ length: 30 }, () => nextCode());
+    const sent = [];
+    const realNow = Date.now;
+    const t0 = realNow();
+    let clock = t0;
+    Date.now = () => clock;
+    try {
+      globalThis.fetch = vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes('getStockInfo')) {
+          const chunk = [...u.matchAll(/tse_(\d+[A-Z]?)\.tw/g)].map((m) => m[1]);
+          sent.push(chunk[0]);
+          // 第一批就把整段預算用光。
+          clock += 16_000;
+          return J({ msgArray: chunk.map((c) => misRow(c)) });
+        }
+        return J({
+          chart: {
+            result: [
+              {
+                meta: { regularMarketPrice: 95, chartPreviousClose: 100 },
+                indicators: { quote: [{ close: [95] }] },
+              },
+            ],
+          },
+        });
+      });
+
+      const body = (await quoteHandler({ codes: codes.join(',') })).body;
+      // 只送出第一批，其餘二十檔由 Yahoo 補上。
+      expect(sent).toHaveLength(1);
+      expect(body.source).toBe('mixed');
+      expect(body.quotes[codes[20]].priceSource).toBe('yahoo');
+    } finally {
+      Date.now = realNow;
+    }
+  });
+});
