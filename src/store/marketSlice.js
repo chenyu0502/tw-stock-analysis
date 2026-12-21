@@ -33,17 +33,59 @@ export const loadQuotes = createAsyncThunk('market/loadQuotes', async (codes) =>
 );
 
 /**
+ * 同時最多幾個歷史查詢在飛。
+ *
+ * **三十檔一起送出會把上游打到拒絕服務。** 每個 /api/history 在伺服器端會打
+ * Yahoo 再加最多三個月的官方行情，三十檔同時送就是上百個上游請求擠在一兩秒內，
+ * 全部來自同一個 IP。2026-12-21 11:32 的正式站紀錄就是這個形狀：一秒內五筆
+ * www.tpex.org.tw 逾時，而同一時間連只查五檔的即時報價也被拒。
+ *
+ * 五是沿用自動修復那條路已經在用的數字（PerformanceTab 的 AUTO_REPAIR_BATCH），
+ * 兩邊面對的是同一個問題。
+ */
+const HISTORY_CONCURRENCY = 5;
+
+/** 目前在飛的歷史查詢數，以及排隊等著的解鎖函式。 */
+let historyInFlight = 0;
+const historyQueue = [];
+
+/** 等到有空位再往下走。 */
+function acquireHistorySlot() {
+  if (historyInFlight < HISTORY_CONCURRENCY) {
+    historyInFlight += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => historyQueue.push(resolve));
+}
+
+/** 讓出空位，有人在排隊就直接交棒，不把計數歸還。 */
+function releaseHistorySlot() {
+  const next = historyQueue.shift();
+  if (next) next();
+  else historyInFlight -= 1;
+}
+
+/**
  * 載入單檔歷史 K 線。
  *
  * `condition` 擋掉同一檔正在進行中的重複請求。守衛條件是「資料還沒進 store」，
  * 而在第一個回應回來之前那個條件對每個元件都成立——實測十檔會送出四十四次請求，
  * 全部擠在 0.35 秒內。這正是先前把 /api/history 打到 504 的那種併發形狀。
+ *
+ * 併發上限則是另一個問題：就算每一檔只送一次，三十檔同時送仍然太多。
+ * 節流放在這裡而不是呼叫端，三個呼叫端（開頁載入、缺漏修復、單檔重試）
+ * 才會共用同一個上限，不會各自為政。
  */
 export const loadHistory = createAsyncThunk(
   'market/loadHistory',
   async ({ code, range }) => {
-    const data = await api.fetchHistory(code, { range });
-    return { code, data };
+    await acquireHistorySlot();
+    try {
+      const data = await api.fetchHistory(code, { range });
+      return { code, data };
+    } finally {
+      releaseHistorySlot();
+    }
   },
   {
     condition: ({ code }, { getState }) => !getState().market.historyPending[code],
