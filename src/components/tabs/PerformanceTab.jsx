@@ -512,7 +512,7 @@ export default function PerformanceTab() {
             因此常駐——只有真的有落差時才會出現。 */}
         {reconcile && reconcile.items.length > 0 && (
           <div className="mt-3 rounded-lg border border-amber-900/60 bg-amber-950/30 p-2.5">
-            <p className="text-[12px] leading-relaxed text-amber-400">
+            <p className="text-[13px] leading-relaxed text-amber-400">
               上方合計與每日損益月曆今天那格相差 {money(reconcile.total)}。
               差額來自下列標的的「昨收基準」不一致——
               卡片用即時報價的昨收（除息日為除息參考價），月曆用歷史 K 線前一交易日的收盤
@@ -520,7 +520,7 @@ export default function PerformanceTab() {
               配息缺漏或金額不符時落差就會留下來。
             </p>
             <div className="mt-2 overflow-x-auto">
-              <table className="tabular w-full min-w-[34rem] text-[11px]">
+              <table className="tabular w-full min-w-[34rem] text-[12px]">
                 <thead>
                   <tr className="text-slate-500">
                     <th className="pb-1 text-left font-normal">標的</th>
@@ -551,7 +551,7 @@ export default function PerformanceTab() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
+            <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
               非除息日兩個昨收應該相等——K 線的近期收盤已校正為證交所與櫃買的官方行情。
               不相等代表那一檔的官方校正失敗。差額不影響兩天的合計，只讓今天與下一個
               交易日的逐日數字各錯一段。
@@ -564,11 +564,11 @@ export default function PerformanceTab() {
             而且用「昨收基準不一致」去解釋一個其實是「根本沒有報價」的狀況。 */}
         {reconcile && reconcile.unresolved.length > 0 && (
           <div className="mt-3 rounded-lg border border-amber-900/60 bg-amber-950/30 p-2.5">
-            <p className="text-[12px] leading-relaxed text-amber-400">
+            <p className="text-[13px] leading-relaxed text-amber-400">
               有 {reconcile.unresolved.length} 檔無法與月曆對帳，
               <span className="text-amber-300">它們的今日損益也沒有計入上方合計</span>。
             </p>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+            <p className="mt-1.5 text-[12px] leading-relaxed text-slate-400">
               {reconcile.unresolved
                 .filter((r) => r.reason === 'noQuote')
                 .map((r) => r.code)
@@ -581,7 +581,7 @@ export default function PerformanceTab() {
               )}
             </p>
             {reconcile.unresolved.some((r) => r.reason === 'noCurvePrice') && (
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+              <p className="mt-1 text-[12px] leading-relaxed text-slate-400">
                 {reconcile.unresolved
                   .filter((r) => r.reason === 'noCurvePrice')
                   .map((r) => r.code)
@@ -602,20 +602,20 @@ export default function PerformanceTab() {
       >
         <PnlCalendar curve={curve} />
         {noHistoryCodes.length > 0 && (
-          <p className="mt-2 rounded-lg border border-amber-900/60 bg-amber-950/30 px-2.5 py-2 text-[12px] leading-relaxed text-amber-400">
+          <p className="mt-2 rounded-lg border border-amber-900/60 bg-amber-950/30 px-2.5 py-2 text-[13px] leading-relaxed text-amber-400">
             有 {noHistoryCodes.length} 檔尚未取得歷史股價（{noHistoryCodes.join('、')}），
             這些標的在月曆中沒有每日損益，只有今天以現價計算。
             回到持股頁或分析頁重新載入即可補齊；若持續失敗，多半是上游暫時取不到資料。
           </p>
         )}
         {staleHistoryCodes.length > 0 && repairing && (
-          <p className="mt-2 rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-2 text-[12px] leading-relaxed text-slate-400">
+          <p className="mt-2 rounded-lg border border-slate-700 bg-slate-900/60 px-2.5 py-2 text-[13px] leading-relaxed text-slate-400">
             偵測到 {staleHistoryCodes.length} 檔的歷史股價缺了交易日，正在自動重新載入…
             補齊之前，那幾天的每日損益會被挪到下一個有價格的日子。
           </p>
         )}
         {staleHistoryCodes.length > 0 && !repairing && (
-          <div className="mt-2 rounded-lg border border-amber-900/60 bg-amber-950/30 px-2.5 py-2 text-[12px] leading-relaxed text-amber-400">
+          <div className="mt-2 rounded-lg border border-amber-900/60 bg-amber-950/30 px-2.5 py-2 text-[13px] leading-relaxed text-amber-400">
             <p>
               以下 {staleHistoryCodes.length} 檔的歷史股價缺了交易日，
               已自動重新載入 {MAX_AUTO_REPAIR} 次仍然缺漏，多半是上游真的沒有這幾天的資料。
@@ -670,12 +670,12 @@ export default function PerformanceTab() {
                 <CartesianGrid stroke="#1e293b" vertical={false} />
                 <XAxis
                   dataKey="month"
-                  tick={{ fill: '#64748b', fontSize: 11 }}
+                  tick={{ fill: '#64748b', fontSize: 12 }}
                   tickFormatter={(m) => m.slice(2)}
                   minTickGap={24}
                 />
                 <YAxis
-                  tick={{ fill: '#64748b', fontSize: 11 }}
+                  tick={{ fill: '#64748b', fontSize: 12 }}
                   width={48}
                   tickFormatter={(v) => `${Math.round(v / 1000)}k`}
                 />
@@ -729,7 +729,7 @@ export default function PerformanceTab() {
                     <td className="py-1.5 text-slate-300">
                       <div className="sm:inline">{y.year}</div>
                       {y.partial && (
-                        <div className="rounded bg-slate-800 px-1 py-0.5 text-[11px] whitespace-nowrap text-slate-500 sm:ml-1.5 sm:inline">
+                        <div className="rounded bg-slate-800 px-1 py-0.5 text-[12px] whitespace-nowrap text-slate-500 sm:ml-1.5 sm:inline">
                           自 {y.firstDate?.slice(5)} 起
                         </div>
                       )}
@@ -824,7 +824,7 @@ export default function PerformanceTab() {
           )}
         </div>
 
-        <p className="mt-2 text-[12px] leading-relaxed text-slate-500">
+        <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
           起算日設為那天，每日損益月曆、月走勢與歷年績效即可自該日完整回推。
         </p>
       </section>
@@ -847,7 +847,7 @@ function MonthTooltip({ active, payload }) {
   const row = payload[0].payload;
 
   return (
-    <div className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[12px]">
+    <div className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-[13px]">
       <div className="tabular font-medium text-slate-300">{row.month}</div>
       <div className={`tabular mt-0.5 text-sm font-semibold ${changeColor(row.pnl)}`}>
         {money(row.pnl)}
@@ -863,7 +863,7 @@ function Panel({ title, note, children }) {
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-3">
       <h3 className="text-sm font-medium text-slate-300">{title}</h3>
-      {note && <p className="mb-3 mt-0.5 text-[12px] leading-relaxed text-slate-600">{note}</p>}
+      {note && <p className="mb-3 mt-0.5 text-[13px] leading-relaxed text-slate-600">{note}</p>}
       <div className={note ? '' : 'mt-3'}>{children}</div>
     </section>
   );
@@ -872,7 +872,7 @@ function Panel({ title, note, children }) {
 function Summary({ label, value, sub, tone }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5">
-      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className="text-[13px] text-slate-500">{label}</div>
       <div
         className={`tabular mt-0.5 text-sm font-semibold ${
           tone === undefined ? 'text-slate-100' : changeColor(tone)
@@ -880,7 +880,7 @@ function Summary({ label, value, sub, tone }) {
       >
         {value}
       </div>
-      {sub && <div className="text-[11px] text-slate-600">{sub}</div>}
+      {sub && <div className="text-[12px] text-slate-600">{sub}</div>}
     </div>
   );
 }

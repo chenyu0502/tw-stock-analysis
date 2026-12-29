@@ -313,7 +313,7 @@ export default function HoldingsTab() {
             <Banknote size={14} className="text-cyan-400" /> 記錄資金進出
           </button>
         </div>
-        <p className="mt-1.5 text-[12px] leading-relaxed text-slate-600">
+        <p className="mt-1.5 text-[13px] leading-relaxed text-slate-600">
           這裡只記<span className="text-slate-500">錢進出證券戶</span>——銀行匯入、出金領回。
           績效頁計算報酬率時會把它排除在獲利之外，否則入金會被算成賺錢。
           <br />
@@ -326,7 +326,7 @@ export default function HoldingsTab() {
         {sortedFlows.length > 0 && (
           <div className="mt-2 border-t border-slate-800 pt-2">
             {/* 收合時也看得到總數與淨入金，不必展開就知道流水大致的樣子。 */}
-            <div className="mb-1 flex items-baseline gap-2 text-[12px] text-slate-500">
+            <div className="mb-1 flex items-baseline gap-2 text-[13px] text-slate-500">
               <span>資金流水</span>
               <span className="tabular text-slate-600">
                 共 {sortedFlows.length} 筆，淨入金{' '}
@@ -335,8 +335,8 @@ export default function HoldingsTab() {
             </div>
             <ul className="space-y-0.5">
               {visibleFlows.map((flow) => (
-                <li key={flow.id} className="flex items-center gap-2 text-[12px]">
-                  <span className="tabular w-20 shrink-0 text-slate-400">{flow.date}</span>
+                <li key={flow.id} className="flex items-center gap-2 text-[13px]">
+                  <span className="tabular w-22 shrink-0 text-slate-400">{flow.date}</span>
                   <span className={`tabular w-24 shrink-0 text-right ${changeColor(flow.amount)}`}>
                     {money(flow.amount)}
                   </span>
@@ -356,7 +356,7 @@ export default function HoldingsTab() {
               <button
                 type="button"
                 onClick={() => setShowAllFlows((v) => !v)}
-                className="mt-1 text-[12px] text-sky-400 transition hover:text-sky-300"
+                className="mt-1 text-[13px] text-sky-400 transition hover:text-sky-300"
               >
                 {showAllFlows
                   ? '收合'
@@ -452,7 +452,7 @@ export default function HoldingsTab() {
             </span>
           )}
         </div>
-        <p className="text-[12px] leading-relaxed text-slate-600">
+        <p className="text-[13px] leading-relaxed text-slate-600">
           <span className="text-slate-500">成交價填成交的價格，手續費與交易稅填那一筆的實收金額</span>
           ——兩者都是流出：買進時攤進成本均價，賣出時從已實現損益扣掉，帳上現金兩邊都少。
           <br />
@@ -543,7 +543,7 @@ export default function HoldingsTab() {
               onUpdate={(code, patch) => dispatch(updateHolding({ code, patch }))}
               health={healthByCode[row.code] ?? null}
               extra={
-                <div className="tabular grid grid-cols-4 gap-2 border-t border-slate-800/70 px-3 py-2 text-xs">
+                <div className="tabular grid grid-cols-4 gap-x-1 gap-y-2 border-t border-slate-800/70 px-3 py-2 text-xs">
                   <EditableCell
                     label="股數"
                     value={row.shares}
@@ -570,7 +570,7 @@ export default function HoldingsTab() {
             />
           ))}
 
-          <p className="px-1 text-[12px] leading-relaxed text-slate-600">
+          <p className="px-1 text-[13px] leading-relaxed text-slate-600">
             股數與成本均價可直接點擊修改，用來對齊券商對帳單——零股的手續費有最低收費，
             攤進去之後的成本均價不會是程式算得出來的數字。
             這種修改不會產生交易紀錄，因此與「記錄交易」不同：它只改現況，不改歷史。
@@ -585,7 +585,7 @@ export default function HoldingsTab() {
 function SummaryCard({ label, value, sub, tone }) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-3">
-      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className="text-[13px] text-slate-500">{label}</div>
       <div
         className={`tabular mt-1 text-base font-semibold ${
           tone === undefined ? 'text-slate-100' : changeColor(tone)
@@ -594,7 +594,7 @@ function SummaryCard({ label, value, sub, tone }) {
         {value}
       </div>
       {sub && (
-        <div className={`tabular text-[12px] ${tone === undefined ? 'text-slate-500' : changeColor(tone)}`}>
+        <div className={`tabular text-[13px] ${tone === undefined ? 'text-slate-500' : changeColor(tone)}`}>
           {sub}
         </div>
       )}
@@ -661,7 +661,7 @@ function EditableCell({ label, value, format, onCommit, integer = false, step = 
   if (!editing) {
     return (
       <div>
-        <div className="text-[11px] text-slate-500">{label}</div>
+        <div className="text-[12px] text-slate-500">{label}</div>
         <button
           type="button"
           onClick={start}
@@ -676,7 +676,7 @@ function EditableCell({ label, value, format, onCommit, integer = false, step = 
 
   return (
     <div>
-      <div className="text-[11px] text-slate-500">{label}</div>
+      <div className="text-[12px] text-slate-500">{label}</div>
       <input
         type="number"
         min="0"
@@ -698,10 +698,10 @@ function EditableCell({ label, value, format, onCommit, integer = false, step = 
 function Cell({ label, value, sub, tone }) {
   return (
     <div>
-      <div className="text-[11px] text-slate-500">{label}</div>
+      <div className="text-[12px] text-slate-500">{label}</div>
       <div className={tone === undefined ? 'text-slate-200' : changeColor(tone)}>{value}</div>
       {sub && (
-        <div className={`text-[11px] ${tone === undefined ? 'text-slate-500' : changeColor(tone)}`}>{sub}</div>
+        <div className={`text-[12px] ${tone === undefined ? 'text-slate-500' : changeColor(tone)}`}>{sub}</div>
       )}
     </div>
   );

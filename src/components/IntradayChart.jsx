@@ -61,14 +61,14 @@ export default function IntradayChart({ data, loading = false, error = null }) {
             : `${latest.change > 0 ? '+' : ''}${num(latest.change)}　${pct(latest.changePercent, 2, true)}`}
         </span>
         {prevClose !== null && (
-          <span className="tabular text-[11px] text-slate-600">昨收 {num(prevClose)}</span>
+          <span className="tabular text-[12px] text-slate-600">昨收 {num(prevClose)}</span>
         )}
-        <span className="tabular text-[11px] text-slate-600">
+        <span className="tabular text-[12px] text-slate-600">
           量 {int(totalVolume)} 張
         </span>
         {/* 日期一定要標。收盤後到隔天開盤前、週末與連假，這張圖都是最後一個交易日的
             走勢；少了日期會被當成即時行情。 */}
-        {tradeDay && <span className="text-[11px] text-slate-600">{tradeDay} 收</span>}
+        {tradeDay && <span className="text-[12px] text-slate-600">{tradeDay} 收</span>}
       </div>
 
       <div className="h-56 w-full">
@@ -90,13 +90,13 @@ export default function IntradayChart({ data, loading = false, error = null }) {
               scale="time"
               domain={domain.x}
               ticks={ticks}
-              tick={{ fill: '#64748b', fontSize: 11 }}
+              tick={{ fill: '#64748b', fontSize: 12 }}
               tickFormatter={hhmm}
             />
             <YAxis
               yAxisId="price"
               domain={domain.y}
-              tick={{ fill: '#64748b', fontSize: 11 }}
+              tick={{ fill: '#64748b', fontSize: 12 }}
               width={52}
               tickFormatter={(v) => num(v, domain.digits)}
             />
@@ -107,7 +107,7 @@ export default function IntradayChart({ data, loading = false, error = null }) {
                 backgroundColor: '#0f172a',
                 border: '1px solid #334155',
                 borderRadius: 8,
-                fontSize: 13,
+                fontSize: 14,
               }}
               labelStyle={{ color: '#94a3b8' }}
               labelFormatter={hhmm}
@@ -151,7 +151,7 @@ export default function IntradayChart({ data, loading = false, error = null }) {
         </ResponsiveContainer>
       </div>
 
-      <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
+      <p className="mt-1 text-[12px] leading-relaxed text-slate-600">
         分時資料來自 Yahoo，
         <span className="text-slate-500">沒有官方逐分鐘資料可以校正</span>。
         日 K 的收盤價會改用證交所與櫃買的官方行情，分時只能照上游給的呈現，可靠性不同級。

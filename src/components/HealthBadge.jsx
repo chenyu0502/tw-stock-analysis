@@ -22,7 +22,7 @@ export default function HealthBadge({ health, showScore = false }) {
 
   return (
     <span
-      className={`shrink-0 rounded border px-1.5 py-0.5 text-[11px] leading-none ${healthColor(
+      className={`shrink-0 rounded border px-1.5 py-0.5 text-[12px] leading-none ${healthColor(
         light?.key
       )}`}
       title={

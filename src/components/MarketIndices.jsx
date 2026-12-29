@@ -46,7 +46,7 @@ export default function MarketIndices() {
       {/* 指數取不到時明講。少了這一行，畫面只是顯示破折號，
           看起來像行情沒動或程式壞掉，而不是上游暫時連不上。 */}
       {quoteError && (
-        <p className="mb-2 rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1.5 text-[11px] text-amber-400">
+        <p className="mb-2 rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1.5 text-[12px] text-amber-400">
           {quoteError}。下方為最近一次成功取得的日 K，指數數值暫時空白。
         </p>
       )}
@@ -68,7 +68,7 @@ export default function MarketIndices() {
           <div key={index.id} className="mt-3 border-t border-slate-800 pt-3">
             <div className="mb-1 flex items-baseline gap-2">
               <span className="text-xs text-slate-300">{index.name}日 K</span>
-              <span className="text-[11px] text-slate-600">
+              <span className="text-[12px] text-slate-600">
                 指數為證交所即時報價，日 K 收盤後由官方資料校正
               </span>
             </div>
@@ -93,7 +93,7 @@ function IndexCard({ index, open, onToggle }) {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="text-xs text-slate-400">{index.name}</span>
-          {index.time && <span className="text-[11px] text-slate-600">{index.time}</span>}
+          {index.time && <span className="text-[12px] text-slate-600">{index.time}</span>}
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className={`tabular text-lg font-semibold ${tone}`}>

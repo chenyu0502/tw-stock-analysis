@@ -122,13 +122,13 @@ export default function IndexKChart({ candles, days = null, onDaysChange }) {
             <CartesianGrid stroke="#1e293b" vertical={false} />
             <XAxis
               dataKey="date"
-              tick={{ fill: '#64748b', fontSize: 11 }}
+              tick={{ fill: '#64748b', fontSize: 12 }}
               minTickGap={40}
               tickFormatter={(d) => d.slice(5)}
             />
             <YAxis
               domain={domain}
-              tick={{ fill: '#64748b', fontSize: 11 }}
+              tick={{ fill: '#64748b', fontSize: 12 }}
               width={52}
               tickFormatter={(v) => (v >= 10000 ? Math.round(v).toLocaleString('zh-TW') : v.toFixed(0))}
             />
@@ -155,7 +155,7 @@ export default function IndexKChart({ candles, days = null, onDaysChange }) {
         </ResponsiveContainer>
       </div>
 
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
         {MA_LINES.map((m) => (
           <span key={m.key} className="flex items-center gap-1">
             <span className="inline-block h-0.5 w-3" style={{ backgroundColor: m.color }} />
@@ -187,7 +187,7 @@ export default function IndexKChart({ candles, days = null, onDaysChange }) {
 
       {/* 資料不足時要說出來，否則按了 60 卻只畫出 20 根會像是壞掉。 */}
       {data.length < visibleBars && (
-        <div className="mt-1 text-[11px] text-slate-600">
+        <div className="mt-1 text-[12px] text-slate-600">
           目前只有 {data.length} 個交易日的資料
         </div>
       )}
@@ -245,7 +245,7 @@ function KTooltip({ active, payload }) {
   const change = row.close - row.open;
 
   return (
-    <div className="rounded-lg border border-slate-700 bg-slate-950 p-2 text-[12px]">
+    <div className="rounded-lg border border-slate-700 bg-slate-950 p-2 text-[13px]">
       <div className="tabular font-medium text-slate-200">{row.date}</div>
       <div className="tabular mt-1 grid grid-cols-2 gap-x-3 text-slate-400">
         <span>開 {num(row.open)}</span>

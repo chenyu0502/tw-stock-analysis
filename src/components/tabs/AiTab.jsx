@@ -333,7 +333,7 @@ export default function AiTab() {
                 />
                 <div className="min-w-0">
                   <span
-                    className={`mr-1.5 rounded px-1 py-0.5 text-[11px] ${SEVERITY_BADGE[item.severity]}`}
+                    className={`mr-1.5 rounded px-1 py-0.5 text-[12px] ${SEVERITY_BADGE[item.severity]}`}
                   >
                     {item.category}
                   </span>
@@ -353,7 +353,7 @@ export default function AiTab() {
                 <span className="rounded border border-sky-700/50 bg-sky-950/40 px-2 py-0.5 text-sm text-sky-300">
                   {analysis.pattern.name}
                 </span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[12px] text-slate-400">
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[13px] text-slate-400">
                   信心度 {analysis.pattern.confidence}
                 </span>
               </div>
@@ -419,7 +419,7 @@ export default function AiTab() {
             </ul>
           </Panel>
 
-          <p className="text-[12px] text-slate-600">
+          <p className="text-[13px] text-slate-600">
             以上為技術面判讀，非投資建議。AI 產出的敘述可能有誤，價位數字請以上方計算結果為準。
           </p>
         </>
@@ -490,7 +490,7 @@ function ValuationVerdict({ data }) {
 
       {Array.isArray(data.drivers) && data.drivers.length > 0 && (
         <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-3">
-          <div className="text-[12px] text-slate-500">撐住或壓抑估值的因素</div>
+          <div className="text-[13px] text-slate-500">撐住或壓抑估值的因素</div>
           <ul className="mt-1 space-y-1">
             {data.drivers.map((item) => (
               <li key={item} className="text-xs leading-relaxed text-slate-300">
@@ -510,7 +510,7 @@ function AxisCard({ label, hint, data }) {
     <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-slate-400">{label}</span>
-        <span className="text-[11px] text-slate-600">{hint}</span>
+        <span className="text-[12px] text-slate-600">{hint}</span>
         <span
           className={`rounded border px-2 py-0.5 text-xs ${
             VALUATION_STYLE[data.level] ?? VALUATION_STYLE['資料不足']
@@ -632,9 +632,9 @@ function compare(now, before) {
 function Stat({ label, value, sub }) {
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-2.5">
-      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className="text-[13px] text-slate-500">{label}</div>
       <div className="tabular mt-0.5 text-sm font-semibold text-slate-100">{value}</div>
-      {sub && <div className="text-[11px] leading-tight text-slate-600">{sub}</div>}
+      {sub && <div className="text-[12px] leading-tight text-slate-600">{sub}</div>}
     </div>
   );
 }
@@ -643,7 +643,7 @@ function Panel({ title, note, children }) {
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-900/40 p-3">
       <h3 className="text-sm font-medium text-slate-300">{title}</h3>
-      {note && <p className="mb-3 mt-0.5 text-[12px] text-slate-600">{note}</p>}
+      {note && <p className="mb-3 mt-0.5 text-[13px] text-slate-600">{note}</p>}
       <div className={note ? '' : 'mt-3'}>{children}</div>
     </section>
   );
@@ -666,7 +666,7 @@ function TimeframeRow({ label, span, data }) {
     <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium text-slate-200">{label}</span>
-        <span className="text-[12px] text-slate-600">{span}</span>
+        <span className="text-[13px] text-slate-600">{span}</span>
         <span
           className={`rounded border px-2 py-0.5 text-xs ${
             STANCE_STYLE[data.stance] ?? STANCE_STYLE['中性']
@@ -684,7 +684,7 @@ function TimeframeRow({ label, span, data }) {
 function Field({ label, value }) {
   return (
     <div>
-      <div className="text-[12px] text-slate-500">{label}</div>
+      <div className="text-[13px] text-slate-500">{label}</div>
       <p className="text-sm leading-relaxed text-slate-300">{value}</p>
     </div>
   );

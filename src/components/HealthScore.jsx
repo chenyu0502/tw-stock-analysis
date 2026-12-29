@@ -49,7 +49,7 @@ export default function HealthScore({ health, loading = false }) {
           {/* 涵蓋率不足時改稱「可評項目得分」。
               那個數字本身是對的，但標成「總分」會讓人以為它衡量了全部面向——
               ETF 只評到趨勢那一項，叫總分就是誤導。 */}
-          <div className="text-[12px] text-slate-500">{thin ? '可評項目得分' : '體質總分'}</div>
+          <div className="text-[13px] text-slate-500">{thin ? '可評項目得分' : '體質總分'}</div>
           <div className="tabular text-2xl font-semibold leading-none text-slate-100">
             {total}
             <span className="ml-1 text-sm font-normal text-slate-500">/ 100</span>
@@ -60,13 +60,13 @@ export default function HealthScore({ health, loading = false }) {
           {light ? light.label : '資料不足'}
         </span>
 
-        <span className={`text-[12px] ${thin ? 'text-amber-400' : 'text-slate-600'}`}>
+        <span className={`text-[13px] ${thin ? 'text-amber-400' : 'text-slate-600'}`}>
           涵蓋率 {coverage}%
         </span>
       </div>
 
       {thin && (
-        <p className="rounded-lg border border-amber-900/60 bg-amber-950/30 px-2.5 py-2 text-[12px] leading-relaxed text-amber-400">
+        <p className="rounded-lg border border-amber-900/60 bg-amber-950/30 px-2.5 py-2 text-[13px] leading-relaxed text-amber-400">
           可評面向的權重只占 {coverage}%，不給體質等級。ETF 與受益證券沒有財報，
           只評得出趨勢與配息，用那樣的分數標一個等級讀起來像「體質強健」，
           實際上只是「股價在長期均線之上」。下方各面向的得分仍然有效。
@@ -79,7 +79,7 @@ export default function HealthScore({ health, loading = false }) {
         ))}
       </div>
 
-      <p className="text-[12px] leading-relaxed text-slate-600">
+      <p className="text-[13px] leading-relaxed text-slate-600">
         等級描述的是<span className="text-slate-400">體質強弱，不是買賣建議</span>
         ——好公司也可能買在很差的價位。等級的顏色與台股漲跌色相反，
         因此一律連同文字標籤呈現，不只用顏色表示。
@@ -100,7 +100,7 @@ function Dimension({ data }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-2">
         <span className="text-xs text-slate-300">
           {label}
-          <span className="ml-1.5 text-[11px] text-slate-600">權重 {weight}</span>
+          <span className="ml-1.5 text-[12px] text-slate-600">權重 {weight}</span>
         </span>
         <span className="tabular text-xs text-slate-100">
           {score === null ? <span className="text-slate-600">不適用</span> : score}
@@ -115,11 +115,11 @@ function Dimension({ data }) {
       </div>
 
       {score === null ? (
-        <p className="mt-0.5 text-[11px] text-slate-600">{reason}</p>
+        <p className="mt-0.5 text-[12px] text-slate-600">{reason}</p>
       ) : (
         <ul className="tabular mt-1 space-y-0.5">
           {details.map((item) => (
-            <li key={item.label} className="flex justify-between gap-2 text-[11px] text-slate-500">
+            <li key={item.label} className="flex justify-between gap-2 text-[12px] text-slate-500">
               <span className="min-w-0">
                 {item.label}
                 <span className="ml-1.5 text-slate-400">{item.value}</span>
@@ -130,7 +130,7 @@ function Dimension({ data }) {
         </ul>
       )}
 
-      <p className="mt-0.5 text-[11px] leading-relaxed text-slate-700">{note}</p>
+      <p className="mt-0.5 text-[12px] leading-relaxed text-slate-700">{note}</p>
     </div>
   );
 }

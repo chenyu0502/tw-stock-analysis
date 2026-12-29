@@ -117,11 +117,11 @@ export default function PnlCalendar({ curve }) {
       */}
       <div className="grid grid-cols-[repeat(7,minmax(0,1fr))_3.5rem] gap-1">
         {WEEKDAYS.map((w) => (
-          <div key={w} className="pb-1 text-center text-[11px] text-slate-600">
+          <div key={w} className="pb-1 text-center text-[12px] text-slate-600">
             {w}
           </div>
         ))}
-        <div className="pb-1 text-center text-[11px] text-slate-600">週</div>
+        <div className="pb-1 text-center text-[12px] text-slate-600">週</div>
 
         {weekTotals.map((week, row) => (
           <Fragment key={`row-${row}`}>
@@ -144,9 +144,9 @@ export default function PnlCalendar({ curve }) {
                     hasData ? 'border-slate-800 bg-slate-900/60' : 'border-transparent'
                   } ${selected?.key === key ? 'ring-1 ring-sky-500' : ''}`}
                 >
-                  <div className="tabular text-[11px] text-slate-500">{cell.day}</div>
+                  <div className="tabular text-[12px] text-slate-500">{cell.day}</div>
                   {hasData && (
-                    <div className={`tabular text-[11px] leading-tight ${changeColor(cell.pnl)}`}>
+                    <div className={`tabular text-[12px] leading-tight tracking-tighter sm:tracking-normal ${changeColor(cell.pnl)}`}>
                       {Math.abs(cell.pnl) >= 1000
                         ? `${cell.pnl > 0 ? '+' : '-'}${Math.round(Math.abs(cell.pnl) / 1000)}k`
                         : Math.round(cell.pnl)}
@@ -173,7 +173,7 @@ export default function PnlCalendar({ curve }) {
                   ? `${week.from} ～ ${week.to}　${money(week.total)}（${week.days} 個交易日）`
                   : undefined
               }
-              className={`tabular flex items-center justify-center rounded border border-slate-800/60 text-[11px] ${changeColor(
+              className={`tabular flex items-center justify-center rounded border border-slate-800/60 text-[12px] ${changeColor(
                 week?.total ?? null
               )} ${selected?.key === `week-${row}` ? 'ring-1 ring-sky-500' : ''}`}
             >
@@ -192,7 +192,7 @@ export default function PnlCalendar({ curve }) {
         手機沒有 hover，title 永遠看不到，格子本身又只顯示到千位。
         固定佔一行高度，選與不選之間不會讓下方內容跳動。
       */}
-      <div className="mt-2 min-h-5 text-center text-[11px]">
+      <div className="mt-2 min-h-5 text-center text-[12px]">
         {selected ? (
           <span className="tabular">
             <span className="text-slate-400">{selected.label}</span>

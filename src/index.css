@@ -10,22 +10,25 @@
   --color-down: oklch(0.7 0.16 158);
 
   /*
-   * 字級整體放大一級。
+   * 全站字級：Tailwind 預設值放大一級之後，再各加 1px。
    *
-   * 每個名稱都往上取原本下一級的尺寸：xs 由 12 變 14、sm 由 14 變 16、
-   * base 由 16 變 18、lg 由 18 變 20。改在這裡是因為全站有一百多處用到
-   * 這些類別，逐一改動既容易漏掉，日後想再調整也得再翻一次。
+   * 每個名稱的實際大小：xs 15、sm 17、base 19、lg 21、2xl 25。
+   * 改在這裡是因為全站有一百多處用到這些類別，逐一改動既容易漏掉，
+   * 日後想再調整也得再翻一次。
    *
-   * 行高一併帶上去，只放大字級會讓行距相對變擠。
+   * 行高的「絕對值」維持加 1px 之前的 20／24／28／28／32px。字變大一點、
+   * 列高不變，表格與卡片的高度才不會跟著長，版面維持原樣。
    */
-  --text-xs: 0.875rem;
-  --text-xs--line-height: calc(1.25 / 0.875);
-  --text-sm: 1rem;
-  --text-sm--line-height: calc(1.5 / 1);
-  --text-base: 1.125rem;
-  --text-base--line-height: calc(1.75 / 1.125);
-  --text-lg: 1.25rem;
-  --text-lg--line-height: calc(1.75 / 1.25);
+  --text-xs: 0.9375rem;
+  --text-xs--line-height: calc(1.25 / 0.9375);
+  --text-sm: 1.0625rem;
+  --text-sm--line-height: calc(1.5 / 1.0625);
+  --text-base: 1.1875rem;
+  --text-base--line-height: calc(1.75 / 1.1875);
+  --text-lg: 1.3125rem;
+  --text-lg--line-height: calc(1.75 / 1.3125);
+  --text-2xl: 1.5625rem;
+  --text-2xl--line-height: calc(2 / 1.5625);
 }
 
 html,
@@ -36,6 +39,9 @@ body,
 
 body {
   margin: 0;
+  /* 沒有指定字級的文字也加 1px。設在 body 而不是 html：html 是 rem 的基準，動它會連間距一起放大。 */
+  font-size: 1.0625rem;
+  line-height: calc(1.5 / 1.0625);
   background-color: var(--color-slate-950);
   /*
    * 頂部一層很淡的藍光暈。純平塗的 slate-950 整頁看起來偏悶，

@@ -35,7 +35,7 @@ export default function PeerComparison({ data }) {
         <span className="rounded border border-slate-700 bg-slate-800/60 px-2 py-0.5 text-xs text-slate-300">
           {data.industry}
         </span>
-        <span className="text-[12px] text-slate-500">
+        <span className="text-[13px] text-slate-500">
           同產業取得估值者 {int(data.peerCount)} 家
         </span>
       </div>
@@ -58,7 +58,7 @@ export default function PeerComparison({ data }) {
         <NeighborTable rows={data.neighbors} />
       )}
 
-      <p className="text-[12px] leading-relaxed text-slate-600">
+      <p className="text-[13px] leading-relaxed text-slate-600">
         分位為「本檔數值高於同業中多少比例的家數」。本益比與股價淨值比的分位越高代表相對同業越貴；
         殖利率相反，分位越高代表相對便宜。名次一律由低至高排列，因此本益比第 1
         名是全產業最低，不代表最好。
@@ -89,12 +89,12 @@ function MetricRow({ label, data, digits, suffix }) {
             <>
               {num(self, digits)}
               {suffix}
-              <span className="ml-2 text-[12px] text-slate-500">
+              <span className="ml-2 text-[13px] text-slate-500">
                 同業 {pct(percentile, 1)} 分位 · 第 {int(rank)}／{int(samples)} 名
               </span>
             </>
           ) : (
-            <span className="text-[12px] text-slate-500">本檔無此數值</span>
+            <span className="text-[13px] text-slate-500">本檔無此數值</span>
           )}
         </span>
       </div>
@@ -119,7 +119,7 @@ function MetricRow({ label, data, digits, suffix }) {
         )}
       </div>
 
-      <div className="tabular flex justify-between text-[11px] text-slate-600">
+      <div className="tabular flex justify-between text-[12px] text-slate-600">
         <span>{num(min, digits)}</span>
         <span>同業中位 {num(median, digits)}</span>
         <span>{num(max, digits)}</span>

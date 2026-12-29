@@ -78,7 +78,7 @@ export default function TransactionList({ transactions, onUpdate, onRemove }) {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2 text-[12px] text-slate-500 transition hover:text-slate-300"
+        className="flex w-full items-center gap-2 text-[13px] text-slate-500 transition hover:text-slate-300"
       >
         {open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
         <span>交易清單</span>
@@ -93,7 +93,7 @@ export default function TransactionList({ transactions, onUpdate, onRemove }) {
                 欄寬若由內容決定，點下鉛筆那一刻輸入框會把該列的欄位撐寬，
                 整張表的欄位就跟著錯開；釘死欄寬之後，編輯列與其他列共用同一組邊界。
                 日期欄取 8rem 是為了容納原生日期輸入框（比純文字的日期寬得多）。 */}
-            <table className="tabular w-full min-w-[44rem] table-fixed whitespace-nowrap text-[12px]">
+            <table className="tabular w-full min-w-[44rem] table-fixed whitespace-nowrap text-[13px]">
               {/* whitespace-nowrap 不可省：table-fixed 的欄位放不下時預設會折行，
                   「NT$ -478,500」會在空白處斷成兩行，看起來又是沒對齊。 */}
               <colgroup>
@@ -213,13 +213,13 @@ export default function TransactionList({ transactions, onUpdate, onRemove }) {
             <button
               type="button"
               onClick={() => setShowAll((v) => !v)}
-              className="mt-1 text-[12px] text-sky-400 transition hover:text-sky-300"
+              className="mt-1 text-[13px] text-sky-400 transition hover:text-sky-300"
             >
               {showAll ? '只顯示最近 12 筆' : `顯示全部 ${sorted.length} 筆`}
             </button>
           )}
 
-          <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
+          <p className="mt-2 text-[12px] leading-relaxed text-slate-600">
             修正或刪除都會<span className="text-slate-400">同步調整帳上現金</span>
             ，差額按新舊金額的落差補上，不必再另記一筆資金流水去湊。
             <br />
@@ -248,7 +248,7 @@ function Field({ value, onChange, className = '', type = 'text' }) {
       type={type}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`tabular w-full min-w-0 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[12px] text-slate-100 focus:border-sky-600 focus:outline-none ${className}`}
+      className={`tabular w-full min-w-0 rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[13px] text-slate-100 focus:border-sky-600 focus:outline-none ${className}`}
     />
   );
 }

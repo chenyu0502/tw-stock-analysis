@@ -55,7 +55,7 @@ export default function ExDividendNotice({ holdings, exDividend, today = null })
       </div>
 
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full text-xs">
+        <table className="w-full whitespace-nowrap text-xs">
           <thead>
             <tr className="text-slate-500">
               <th className="pb-1 text-left font-normal">標的</th>
@@ -75,7 +75,7 @@ export default function ExDividendNotice({ holdings, exDividend, today = null })
                 </td>
                 <td className="py-1 text-slate-400">
                   {item.date.slice(5)}
-                  <span className="ml-1.5 text-[11px] text-slate-600">
+                  <span className="ml-1 text-[12px] text-slate-600">
                     {item.days === 0 ? '今日' : `${item.days} 天後`}
                   </span>
                 </td>
@@ -83,7 +83,7 @@ export default function ExDividendNotice({ holdings, exDividend, today = null })
                   {item.payDate ? (
                     <>
                       {shortDate(item.payDate, item.date)}
-                      <span className="ml-1.5 text-[11px] text-slate-600">
+                      <span className="ml-1 text-[12px] text-slate-600">
                         {waitDays(item.date, item.payDate)}
                       </span>
                     </>
@@ -104,7 +104,7 @@ export default function ExDividendNotice({ holdings, exDividend, today = null })
         </table>
       </div>
 
-      <p className="mt-2 text-[12px] leading-relaxed text-slate-500">
+      <p className="mt-2 text-[13px] leading-relaxed text-slate-500">
         除息當日股價會直接扣除配息金額，帳面市值同步下降，那不是下跌，錢只是還沒入帳。
         績效頁的每日損益已在除息日把這筆金額計入，不會出現假性虧損。
         發放日為公司或投信公告的現金股利撥付日，尚未公告時顯示「待公告」；
