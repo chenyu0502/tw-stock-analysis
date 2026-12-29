@@ -80,11 +80,11 @@ export default function AnalysisTab() {
           onChange={(e) => setInput(e.target.value)}
           placeholder="輸入股票代號，例如 2330"
           inputMode="numeric"
-          className="tabular flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm placeholder:text-slate-600 focus:border-sky-600 focus:outline-none"
+          className="tabular min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm placeholder:text-slate-600 focus:border-sky-600 focus:outline-none"
         />
         <button
           type="submit"
-          className="flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500"
+          className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500"
         >
           <Plus size={15} /> 新增
         </button>

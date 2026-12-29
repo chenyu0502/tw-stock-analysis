@@ -155,14 +155,15 @@ export default function StockCard({ item, onRemove, onUpdate, extra, health = nu
   return (
     <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-900/50">
       {/* 摘要列 */}
-      <div className="flex items-center gap-3 p-3">
+      <div className="flex items-center gap-1 p-3 sm:gap-3">
+        {/* min-w-0 不可省：少了它，名稱較長的標的會把右側的移除鈕推出卡片外。 */}
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="flex flex-1 items-center gap-3 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left sm:gap-3"
         >
           <div className="min-w-0 flex-1">
-            <div className="flex items-baseline gap-2">
+            <div className="flex items-baseline gap-1.5 sm:gap-2">
               <span className="tabular font-semibold">{item.code}</span>
               {/* 漲停紅底、跌停綠底。沒有觸及漲跌停時就是原本的灰色文字，沒有方塊。 */}
               <span
