@@ -5,6 +5,9 @@
   "outputDirectory": "dist",
   "regions": ["hnd1"],
   "functions": {
+    "api/analyze.js": {
+      "maxDuration": 120
+    },
     "api/*.js": {
       "maxDuration": 60
     }

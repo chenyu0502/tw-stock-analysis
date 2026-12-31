@@ -517,7 +517,7 @@ function describeError(err, keySource = 'server') {
       : 'Gemini 金鑰無效或權限不足，請確認伺服器的 GEMINI_API_KEY 設定正確。';
   }
   if (/逾時|abort|timeout/i.test(message)) {
-    return 'Gemini 回應逾時，請稍候再試。';
+    return 'Gemini 回應逾時，已換過備援模型仍未在時限內完成。請過幾分鐘再試。';
   }
   return `AI 分析失敗：${message}`;
 }

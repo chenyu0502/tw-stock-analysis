@@ -25,7 +25,7 @@ export const DEFAULT_MODEL = 'gemini-3.7-flash';
  *
  * 順序**依實測速度**排，不是依版本新舊。同一份請求在正式環境的耗時：
  * gemini-3-flash-preview 為 12 至 15 秒，gemini-3.6-flash 為 32 至 48 秒。
- * 預算只有五十餘秒，快的排前面直接把逾時率從一半降到接近零。
+ * 快的排前面，主要模型逾時後剩下的時間才夠它完成。
  *
  * gemini-flash-latest 放最後：它是別名，配額用盡時指向的往往就是剛失敗的那一個，
  * 但在「主要模型退役」時它是唯一保證有效的目標，因此留作安全網。
@@ -39,28 +39,44 @@ const FALLBACK_MODELS = ['gemini-3-flash-preview', 'gemini-3.6-flash', 'gemini-f
 /**
  * 整段流程的時間預算。
  *
- * 必須明顯小於 vercel.json 的 maxDuration（60 秒），留下回應與序列化的餘裕。
+ * 必須明顯小於 vercel.json 裡 api/analyze.js 的 maxDuration（120 秒），留下回應的餘裕。
  * 超過的話函式會被平台直接中斷，前端拿到的是沒有任何訊息的 504，
  * 使用者無從得知是額度用完、上游忙碌還是網路問題。
  */
-const TOTAL_BUDGET_MS = 52000;
+const TOTAL_BUDGET_MS = 110_000;
 
 /** 一個模型至少要有這麼多時間才值得嘗試，否則不如把錯誤如實回報。 */
-const MIN_MODEL_ATTEMPT_MS = 6000;
+const MIN_MODEL_ATTEMPT_MS = 10_000;
 
 /**
- * 單一模型的最長等待。
+ * 單一模型的最長等待，剛好是總預算的一半。
  *
- * 實測正式環境一次成功的生成需 25 至 39 秒。輸出本身只有九百多字元並不大，
- * 慢的是結構化輸出的約束解碼，跟提示詞長度關係不大。
- *
- * 這個值設得太低會**把還在正常工作的請求切斷**（曾設為 28 秒，
- * 正好卡在生成時間上）；設得太保守則是另一種浪費：
- * 刻意留一段預算給下一個模型，但那段時間根本不夠生成一次，
- * 等於兩個模型都拿不到足夠的時間。因此讓它逼近總預算，
- * 把時間集中給當下這一個模型；真的用完就誠實回報，而不是再開一個注定失敗的嘗試。
+ * 實測一次成功的生成需 25 至 39 秒，設得太低會把還在正常工作的請求切斷。
+ * 總預算曾經只有 52 秒，第一個模型太慢就用光全部時間，備援鏈形同虛設，
+ * 使用者重按也只是再等同一個慢的模型。現在第一個逾時之後，
+ * 第二個模型仍有完整的一份時間。
  */
-const PER_MODEL_TIMEOUT_MS = 48000;
+const PER_MODEL_TIMEOUT_MS = 55_000;
+
+/**
+ * 每次嘗試留一行紀錄：模型、耗時、結果。
+ *
+ * 不記提示詞與回應內容。錯誤訊息來自上游，萬一夾帶金鑰就先遮掉——
+ * 這裡的金鑰可能是使用者自己的，不能留在伺服器日誌裡。
+ *
+ * @param {string} model
+ * @param {number} startedAt
+ * @param {string} outcome
+ * @param {string} apiKey
+ */
+function logAttempt(model, startedAt, outcome, apiKey) {
+  const safe = String(outcome)
+    .split(apiKey || '\0')
+    .join('***')
+    .replace(/\s+/g, ' ')
+    .slice(0, 300);
+  console.log(`[gemini] model=${model} ms=${Date.now() - startedAt} ${safe}`);
+}
 
 /** 判斷錯誤是否為模型不可用，這種情況重試同一個模型沒有意義。 */
 function isModelUnavailable(message) {
@@ -127,10 +143,21 @@ export async function generateJson(params) {
   for (const model of chain) {
     // 剩餘時間不足以完成一次有意義的嘗試就停手，把錯誤如實回報。
     if (deadline - Date.now() <= MIN_MODEL_ATTEMPT_MS) break;
+    const startedAt = Date.now();
     try {
-      return { data: await callModel(model, { ...params, deadline }), model };
+      const { data, usage } = await callModel(model, { ...params, deadline });
+      // 思考與輸出的 token 數是耗時的主要來源，逾時頻繁時先看這兩個。
+      logAttempt(
+        model,
+        startedAt,
+        `ok prompt=${usage?.promptTokenCount ?? '?'} thoughts=${usage?.thoughtsTokenCount ?? 0}` +
+          ` output=${usage?.candidatesTokenCount ?? '?'}`,
+        params.apiKey
+      );
+      return { data, model };
     } catch (err) {
       lastError = err;
+      logAttempt(model, startedAt, `失敗：${err.message}`, params.apiKey);
       // 地區限制對整個 API 生效，換模型不會有不同結果，立刻往上拋。
       if (isLocationBlocked(err.message)) throw err;
       // 模型不可用、配額用盡、逾時或忙碌都值得換一個模型試試。
@@ -148,7 +175,7 @@ export async function generateJson(params) {
  * 對指定模型送出一次請求。
  * @param {string} target 模型名稱
  * @param {object} params 同 generateJson
- * @returns {Promise<object>}
+ * @returns {Promise<{data: object, usage: object|undefined}>}
  */
 async function callModel(
   target,
@@ -204,7 +231,7 @@ async function callModel(
   if (!payload) throw new Error('Gemini 回傳空內容');
 
   try {
-    return JSON.parse(payload);
+    return { data: JSON.parse(payload), usage: json.usageMetadata };
   } catch {
     throw new Error('Gemini 回傳的內容不是有效的 JSON');
   }

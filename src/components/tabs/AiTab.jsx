@@ -238,7 +238,11 @@ export default function AiTab() {
           {loading ? '分析中…' : result ? '重新分析' : '開始分析'}
         </button>
 
-        {result?.generatedAt && (
+        {loading && (
+          <span className="text-xs text-slate-500">通常約 30 秒，換備援模型時最久約 2 分鐘</span>
+        )}
+
+        {!loading && result?.generatedAt && (
           <span className="text-xs text-slate-600">
             產生於 {new Date(result.generatedAt).toLocaleString('zh-TW')}
             {/* 配額用盡或模型退役時會自動改用備援模型，敘述的風格與品質可能不同，
