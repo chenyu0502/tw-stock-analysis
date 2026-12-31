@@ -483,7 +483,7 @@ function describeError(err, keySource = 'server') {
   const message = err?.message ?? '';
 
   if (/50[023]|忙碌|overload|UNAVAILABLE/i.test(message)) {
-    return 'Gemini 服務目前忙碌，已自動重試仍未成功。請稍候再點一次分析。';
+    return 'Google 的 Gemini 服務目前忙碌（回應 503），所有備援模型都試過仍未成功。請過一段時間再試。';
   }
   if (/429|quota|RESOURCE_EXHAUSTED/i.test(message)) {
     // 免費層每個模型每天各自計算，實測 gemini-3.7-flash 為每日 20 次。

@@ -49,14 +49,21 @@ const TOTAL_BUDGET_MS = 110_000;
 const MIN_MODEL_ATTEMPT_MS = 10_000;
 
 /**
- * 單一模型的最長等待，剛好是總預算的一半。
+ * 單一模型的最長等待。總預算內容得下三次完整的嘗試。
  *
- * 實測一次成功的生成需 25 至 39 秒，設得太低會把還在正常工作的請求切斷。
- * 總預算曾經只有 52 秒，第一個模型太慢就用光全部時間，備援鏈形同虛設，
- * 使用者重按也只是再等同一個慢的模型。現在第一個逾時之後，
- * 第二個模型仍有完整的一份時間。
+ * 2026-12-31 的紀錄：四個模型裡兩個立刻回 503、兩個掛著不回應，後者各吃掉
+ * 五十餘秒。Google 端忙碌時，多等同一個模型沒有用，換下一個才有機會。
+ * 思考程度降為 low 之後生成也不需要原本那麼久（見 THINKING_LEVEL）。
  */
-const PER_MODEL_TIMEOUT_MS = 55_000;
+const PER_MODEL_TIMEOUT_MS = 36_000;
+
+/**
+ * 思考程度。
+ *
+ * Gemini 3 不指定時預設為 high，是耗時最長的一級。這裡的數字全部由程式算好，
+ * 模型只負責歸納敘述，不需要深度推理。
+ */
+const THINKING_LEVEL = 'low';
 
 /**
  * 每次嘗試留一行紀錄：模型、耗時、結果。
@@ -110,6 +117,11 @@ function isTransient(message) {
   return /abort|timeout|逾時|50[023]|overload|UNAVAILABLE/i.test(message);
 }
 
+/** 上游明確表示忙碌（立刻回 5xx），與掛著不回應的逾時分開。 */
+function isBusy(message) {
+  return /50[023]|overload|UNAVAILABLE/i.test(message);
+}
+
 /**
  * 呼叫 Gemini 產生結構化 JSON。
  *
@@ -140,7 +152,11 @@ export async function generateJson(params) {
   const deadline = Date.now() + TOTAL_BUDGET_MS;
 
   let lastError;
-  for (const model of chain) {
+  let busyError;
+  // 第一輪試過全部模型。立刻回 503 的那幾個排進第二輪：忙碌往往幾十秒就過去，
+  // 還有時間就值得再問一次，總比把剩下的預算丟掉好。
+  const queue = chain.map((model) => ({ model, retry: false }));
+  for (const { model, retry } of queue) {
     // 剩餘時間不足以完成一次有意義的嘗試就停手，把錯誤如實回報。
     if (deadline - Date.now() <= MIN_MODEL_ATTEMPT_MS) break;
     const startedAt = Date.now();
@@ -166,9 +182,14 @@ export async function generateJson(params) {
       const worthRetrying =
         isModelUnavailable(err.message) || isQuotaExhausted(err.message) || isTransient(err.message);
       if (!worthRetrying) throw err;
+      if (isBusy(err.message)) {
+        busyError = err;
+        if (!retry) queue.push({ model, retry: true });
+      }
     }
   }
-  throw lastError;
+  // 有任何一個模型明說忙碌，就回報忙碌：那才是原因，逾時只是同一件事的另一種表現。
+  throw busyError ?? lastError;
 }
 
 /**
@@ -179,7 +200,8 @@ export async function generateJson(params) {
  */
 async function callModel(
   target,
-  { apiKey, systemInstruction, prompt, schema, temperature = 0.2, deadline = null }
+  { apiKey, systemInstruction, prompt, schema, temperature = 0.2, deadline = null },
+  thinkingLevel = THINKING_LEVEL
 ) {
   const url = `${GEMINI_BASE}/models/${encodeURIComponent(target)}:generateContent`;
 
@@ -197,6 +219,7 @@ async function callModel(
         responseMimeType: 'application/json',
         responseSchema: schema,
         temperature,
+        ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
       },
     }),
     timeoutMs: PER_MODEL_TIMEOUT_MS,
@@ -216,6 +239,15 @@ async function callModel(
       detail = JSON.parse(text)?.error?.message ?? detail;
     } catch {
       /* 保留原始文字 */
+    }
+    // 用 GEMINI_MODEL 指定的舊模型可能不認得思考程度，拿掉再送一次，
+    // 不要因為一個加速用的參數讓整個分析失敗。
+    if (res.status === 400 && thinkingLevel && /thinking/i.test(detail)) {
+      return callModel(
+        target,
+        { apiKey, systemInstruction, prompt, schema, temperature, deadline },
+        null
+      );
     }
     throw new Error(`Gemini 回應 ${res.status}：${detail}`);
   }

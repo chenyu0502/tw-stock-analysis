@@ -36,7 +36,7 @@ describe('時間預算', () => {
     globalThis.fetch = vi.fn((url, init) =>
       modelOf(url) === 'gemini-3.7-flash'
         ? hang(url, init)
-        : new Promise((resolve) => setTimeout(() => resolve(ok()), 40_000))
+        : new Promise((resolve) => setTimeout(() => resolve(ok()), 30_000))
     );
     const run = generateJson(PARAMS);
     await vi.advanceTimersByTimeAsync(110_000);
@@ -52,6 +52,47 @@ describe('時間預算', () => {
     expect(error.message).toMatch(/abort/);
     const { functions } = JSON.parse(readFileSync('vercel.json', 'utf8'));
     expect(ms).toBeLessThanOrEqual(functions['api/analyze.js'].maxDuration * 1000 - 5000);
+  });
+});
+
+describe('思考程度與忙碌重試', () => {
+  const body = (call) => JSON.parse(call[1].body);
+
+  it('請求帶上 low，不沿用耗時最長的預設值', async () => {
+    globalThis.fetch = vi.fn(async () => ok());
+    await generateJson(PARAMS);
+    expect(body(fetch.mock.calls[0]).generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+  });
+
+  it('模型不認得思考程度時，拿掉後對同一個模型再送一次', async () => {
+    globalThis.fetch = vi.fn(async (_url, init) =>
+      JSON.parse(init.body).generationConfig.thinkingConfig
+        ? new Response(
+            JSON.stringify({ error: { message: 'Thinking level is not supported for this model.' } }),
+            { status: 400 }
+          )
+        : ok()
+    );
+    expect((await generateJson(PARAMS)).model).toBe('gemini-3.7-flash');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('重現 12/31：兩個 503、兩個不回應，忙碌過去後第二輪成功', async () => {
+    const t0 = Date.now();
+    globalThis.fetch = vi.fn(async (url, init) => {
+      if (/3\.[67]-flash/.test(modelOf(url)))
+        return Date.now() - t0 > 60_000 ? ok() : new Response('', { status: 503 });
+      return hang(url, init);
+    });
+    const run = generateJson(PARAMS);
+    await vi.advanceTimersByTimeAsync(110_000);
+    expect((await run).model).toBe('gemini-3.7-flash');
+  });
+
+  it('始終忙碌時回報忙碌而不是逾時，每個模型最多兩次', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('', { status: 503 }));
+    await expect(generateJson(PARAMS)).rejects.toThrow(/503/);
+    expect(fetch).toHaveBeenCalledTimes(8);
   });
 });
 
