@@ -26,8 +26,8 @@
  *
  * **選區域不是只看延遲：Gemini 的地區限制也綁在這個設定上**
  *
- * 區域是 Vercel 專案設定裡可以改的（Settings → Functions → Function Region），
- * Hobby 方案可以選一個。曾經以為它固定在 iad1 而寫在這裡，那是錯的。
+ * 區域寫在 vercel.json 的 regions，會蓋過 Vercel 專案設定裡的 Function Region。
+ * 放在版本控制裡，是因為只存在後台的設定曾被改掉而程式碼這側毫無跡象。
  *
  * 但這個設定同時決定了**所有對外請求的來源 IP**，包含 /api/analyze 打 Gemini
  * 那一支。為了縮短台股上游的延遲而改到香港 hkg1 之後，台股資料確實變快了，
@@ -294,7 +294,9 @@ export async function quoteHandler(query) {
   // 「為什麼數字不對」的端點，值得這一行。
   console.log(
     `[api] quote codes=${codes.length} source=${body.source ?? '(無)'}` +
-      ` missing=${body.missing?.length ?? 0} cached=${cached}`
+      ` missing=${body.missing?.length ?? 0} cached=${cached}` +
+      // 函式真正的執行區域。Vercel 紀錄自帶的 region= 不是這個，見 README。
+      ` fn=${process.env.VERCEL_REGION ?? 'local'}`
   );
 
   return { status: 200, body };
